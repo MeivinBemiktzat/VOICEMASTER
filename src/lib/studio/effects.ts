@@ -56,7 +56,7 @@ export const EFFECTS: EffectDef[] = [
   { value: "telephone2", label: "טלפון ישן", group: "אופי", nodes: [{ type: "highpass", freq: 550 }, { type: "lowpass", freq: 2500 }, { type: "distortion", amount: 0.3 }, { type: "crackle", level: 0.05 }] },
   { value: "radio", label: "רדיו", group: "אופי", nodes: [{ type: "highpass", freq: 250 }, { type: "lowpass", freq: 3800 }, { type: "distortion", amount: 0.12 }, { type: "compressor", threshold: -28, ratio: 6 }] },
   { value: "vinyl", label: "תקליט וינטג׳", group: "אופי", nodes: [{ type: "highpass", freq: 90 }, { type: "lowpass", freq: 6500 }, { type: "vibrato", rate: 0.55, depth: 0.0018 }, { type: "crackle", level: 0.09 }] },
-  { value: "megaphone", label: "מגפון", group: "אופי", nodes: [{ type: "highpass", freq: 500 }, { type: "lowpass", freq: 3200 }, { type: "peaking", freq: 1500, gain: 6 }, { type: "distortion", amount: 0.5 }] },
+  { value: "megaphone", label: "מגפון", group: "אופי", nodes: [{ type: "highpass", freq: 500 }, { type: "lowpass", freq: 3200 }, { type: "peaking", freq: 1500, gain: 6 }, { type: "distortion", amount: 0.5 }, { type: "gain", db: -8 }] },
   { value: "underwater", label: "מתחת למים", group: "אופי", nodes: [{ type: "lowpass", freq: 650 }, { type: "vibrato", rate: 0.8, depth: 0.003 }, { type: "reverb", seconds: 1.4, mix: 0.25 }] },
   { value: "robot", label: "רובוט", group: "אופי", nodes: [{ type: "tremolo", rate: 48, depth: 1 }, { type: "delay", time: 0.011, feedback: 0.55, mix: 0.45 }] },
   { value: "distortion", label: "עיוות / Distortion", group: "אופי", nodes: [{ type: "distortion", amount: 0.55 }] },

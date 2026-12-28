@@ -49,7 +49,7 @@ export default function AgentPanel({ open, onClose }: { open: boolean; onClose: 
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; recording.current?.cancel(); }; }, []);
   useEffect(() => {
-    if (open) area.current?.focus();
+    if (open) { if (window.matchMedia("(pointer: fine)").matches) area.current?.focus(); }
     else if (recording.current) { recording.current.cancel(); recording.current = null; setMic("idle"); }
   }, [open]);
   useEffect(() => { if (open) end.current?.scrollIntoView({ block: "end" }); }, [messages, running, open]);

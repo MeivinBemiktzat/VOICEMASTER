@@ -109,11 +109,12 @@ export async function sendToAgent(text: string, host: () => AgentHost): Promise<
           step.status = "done"; step.detail = undefined;
           response = { result: compact(result) };
         } catch (error) {
-          const cancelled = current.signal.aborted;
+          const cancelled = current.signal.aborted, message = errorMessage(error);
           step.status = cancelled ? "cancelled" : "error";
-          step.detail = cancelled ? undefined : errorMessage(error);
+          // למשתמש מוצג רק המשפט הראשון; ההנחיות הטכניות שאחריו מיועדות למודל.
+          step.detail = cancelled ? undefined : error instanceof ApiCallError ? message : `${message.split(/[.:] /)[0].replace(/[.:]$/, "")}.`;
           if (!cancelled) console.warn(`[VoiceMaster][agent] ${call.name}`, error);
-          response = { error: cancelled ? "המשתמש ביטל." : `${step.detail} ${error instanceof Error && error.message !== step.detail ? `(${error.message.slice(0, 300)})` : ""}`.trim() };
+          response = { error: cancelled ? "המשתמש ביטל." : `${message} ${error instanceof Error && error.message !== message ? `(${error.message.slice(0, 300)})` : ""}`.trim() };
         }
         publish();
         responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response } });

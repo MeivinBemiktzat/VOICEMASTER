@@ -42,7 +42,7 @@ export default function Settings() {
       <label className="label" htmlFor={id}>{label}</label>
       <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
         {[...new Map([...list.map((m) => [m.name, m.displayName] as const), ...(list.some((m) => m.name === value) ? [] : [[value, value] as const]), ...(list.some((m) => m.name === fallback) || value === fallback ? [] : [[fallback, fallback] as const])])]
-          .map(([name, title]) => <option key={name} value={name}>{title === name ? name : `${title} · ${name}`}{name === fallback ? " (מומלץ)" : ""}</option>)}
+          .map(([name, title]) => <option key={name} value={name}>{name === fallback ? "מומלץ: " : ""}{title}</option>)}
       </select>
       <p className="mt-1.5 text-xs leading-5 text-mute">{hint}</p>
     </div>

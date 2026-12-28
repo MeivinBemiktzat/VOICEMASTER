@@ -151,7 +151,7 @@ export const builtInTools: AgentTool[] = [
     parameters: obj({ engine: str("מנוע", ["mood", "gemini", "lyria"]), mood: str("מצב רוח", MOODS.map((m) => m.id)), brief: str("תיאור המוזיקה, ל-gemini ול-lyria"), seconds: num("אורך בשניות. אם חסר: לאורך כל הפרויקט"), title: str("שם"), ...placement }),
     run: async (args, { host, signal, progress }) => {
       const h = host(), end = projectEnd(studio.getStudio().project), start = args.start === undefined ? 0 : clampTo(args.start, 0, 3600);
-      const seconds = args.seconds ? clampTo(args.seconds, 8, 600) : Math.min(600, Math.max(20, end - start + 1.5));
+      const seconds = args.seconds ? clampTo(args.seconds, 8, 600) : end - start > 1 ? Math.min(600, Math.max(8, end - start + 1.5)) : 60;
       progress("מלחין ומעבד");
       const engine = (args.engine || (args.brief && !args.mood ? "gemini" : "mood")) as MusicEngine;
       const music = await createMusic({ engine, mood: String(args.mood || "calm"), brief: String(args.brief || ""), seconds }, { ...h.apiOpts, signal });

@@ -57,7 +57,7 @@ function ClipInspector({ clips }: { clips: Clip[] }) {
         <button className="btn btn-quiet !px-2" disabled={working} onClick={() => void act(() => studio.normalize(ids), () => "העוצמה אוזנה")}><AudioLines size={15} />איזון עוצמה</button>
         <button className="btn btn-quiet !px-2" onClick={() => void act(() => studio.removeSilence(ids), (saved: number) => (saved > 0.05 ? `קוצרו ${saved.toFixed(1)} שניות של שקט` : "לא נמצאו שקטים ארוכים"))}><Scissors size={15} />הסרת שקטים</button>
         {clips.length > 1 && <button className="btn btn-quiet !px-2" onClick={() => void act(() => studio.crossfadeClips(ids))}>מעבר הדרגתי</button>}
-        <button className="btn btn-quiet !px-2" disabled={working} title="מאחד את הקליפים והאפקטים לקליפ אחד" onClick={() => void act(() => studio.merge(ids), () => "הקליפים אוחדו")}><Combine size={15} />{clips.length > 1 ? "מיזוג" : "קיבוע אפקטים"}</button>
+        <button className={`btn btn-quiet !px-2 ${clips.length > 1 ? "" : "col-span-2"}`} disabled={working} title="מאחד את הקליפים והאפקטים לקליפ אחד" onClick={() => void act(() => studio.merge(ids), () => "הקליפים אוחדו")}><Combine size={15} />{clips.length > 1 ? "מיזוג" : "קיבוע אפקטים"}</button>
         {music && <button className="btn btn-quiet col-span-2 !px-2" onClick={() => void act(() => studio.fitToProject(clip.id))}><Wand2 size={15} />התאמה לאורך הקריינות</button>}
       </div>
       {busy && <p className="flex items-center gap-2 text-sm text-mute"><Loader2 size={15} className="animate-spin" />{busy}</p>}
