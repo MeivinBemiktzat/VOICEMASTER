@@ -1,7 +1,7 @@
 import type { VercelRequest,VercelResponse } from "@vercel/node";
 import { getJson,putJson,requireAdmin,usersKey,profileKey,effectiveRole,displayUsername,canonicalUsername, sendFailure } from "./_lib/storage.js";
 
-type UserIndex=Record<string,{userId:string;salt:string;hash:string}>;
+type UserIndex=Record<string,{userId:string}>;
 function send(res:VercelResponse,status:number,body:unknown){return res.status(status).json(body);}
 
 export default async function handler(req:VercelRequest,res:VercelResponse){

@@ -1,13 +1,13 @@
-import { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, HeadObjectCommand, ListBucketsCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { storageTargets, type StorageTarget } from "./storageConfig.js";
 
 // ערכים שהודבקו ב-Vercel עם רווח, ירידת שורה או מירכאות גורמים ל-InvalidAccessKeyId, ולכן מנקים אותם.
 const env=(name:string)=>String(process.env[name]||"").trim().replace(/^["']|["']$/g,"").trim();
 const secret=env("VOICEMASTER_SESSION_SECRET");
-const bucket=env("HF_STORAGE_BUCKET");
 
-export type StorageErrorCode="STORAGE_NOT_CONFIGURED"|"STORAGE_CREDENTIALS"|"STORAGE_UNAVAILABLE";
+export type StorageErrorCode="STORAGE_NOT_CONFIGURED"|"STORAGE_CREDENTIALS"|"STORAGE_BUCKET"|"STORAGE_UNAVAILABLE";
 /** האחסון אינו זמין. שונה מ"המשתמש לא מחובר" ומ"הקובץ לא קיים", ולכן מוחזר כ-503. */
 export class StorageError extends Error{
   code:StorageErrorCode;cause?:unknown;
@@ -17,16 +17,24 @@ const CREDENTIAL_ERRORS=new Set(["InvalidAccessKeyId","SignatureDoesNotMatch","A
 const REQUIRED=["HF_STORAGE_NAMESPACE","HF_STORAGE_BUCKET","VOICEMASTER_SESSION_SECRET","HF_S3_ACCESS_KEY_ID","HF_S3_SECRET_ACCESS_KEY"];
 function assertConfigured(){const missing=REQUIRED.filter(n=>!env(n));if(missing.length)throw new StorageError("STORAGE_NOT_CONFIGURED",`Missing environment variables: ${missing.join(", ")}`);}
 
-let client:S3Client|null=null;
-function getClient(){
+type Connection={s3:S3Client;target:StorageTarget};
+const connect=(target:StorageTarget):Connection=>({target,s3:new S3Client({region:env("HF_S3_REGION")||"us-east-1",endpoint:target.endpoint,forcePathStyle:true,requestChecksumCalculation:"WHEN_REQUIRED",responseChecksumValidation:"WHEN_REQUIRED",credentials:{accessKeyId:env("HF_S3_ACCESS_KEY_ID"),secretAccessKey:env("HF_S3_SECRET_ACCESS_KEY")}})});
+/** Hugging Face מחזירים NoSuchKey גם כשה-Bucket עצמו לא קיים, ורק ההודעה מבדילה. בלבול בין השניים מסתיר תקלה. */
+export const isBucketMissing=(e:any)=>e?.name==="NoSuchBucket"||/(repository|bucket|namespace) not found/i.test(String(e?.message||""));
+const isNotFound=(e:any)=>!isBucketMissing(e)&&(e?.name==="NoSuchKey"||e?.name==="NotFound"||e?.$metadata?.httpStatusCode===404);
+let connection:Promise<Connection>|null=null;
+async function findConnection():Promise<Connection>{
   assertConfigured();
-  if(!client){
-    const endpoint=(env("HF_S3_ENDPOINT")||"https://s3.hf.co").replace(/\/+$/,"");
-    client=new S3Client({region:env("HF_S3_REGION")||"us-east-1",endpoint:`${endpoint}/${env("HF_STORAGE_NAMESPACE")}`,forcePathStyle:true,requestChecksumCalculation:"WHEN_REQUIRED",responseChecksumValidation:"WHEN_REQUIRED",credentials:{accessKeyId:env("HF_S3_ACCESS_KEY_ID"),secretAccessKey:env("HF_S3_SECRET_ACCESS_KEY")}});
+  const options=storageTargets(process.env).map(connect);
+  for(const option of options){
+    try{await option.s3.send(new ListObjectsV2Command({Bucket:option.target.bucket,MaxKeys:1}));return option;}
+    catch(error){if(!isBucketMissing(error))throw classify(error);}
   }
-  return client;
+  // השמות אינם סודיים, והם נכתבים ליומן השרת בלבד כדי שאפשר יהיה לראות מה לא תואם.
+  const visible=await Promise.all(options.map(async o=>{try{const r=await o.s3.send(new ListBucketsCommand({}));return `${o.target.namespace}: [${(r.Buckets||[]).map(b=>b.Name).join(", ")}]`;}catch(e:any){return `${o.target.namespace}: ${e?.name||"error"}`;}}));
+  throw new StorageError("STORAGE_BUCKET",`The bucket was not found. Tried ${options.map(o=>`${o.target.namespace}/${o.target.bucket}`).join(", ")||"nothing: HF_STORAGE_BUCKET is not a valid name"}. Buckets this key can see: ${visible.join("; ")}. Create the bucket at https://huggingface.co/new-bucket or fix HF_STORAGE_NAMESPACE and HF_STORAGE_BUCKET in Vercel, then redeploy.`);
 }
-const isNotFound=(e:any)=>e?.name==="NoSuchKey"||e?.name==="NotFound"||(e?.$metadata?.httpStatusCode===404&&e?.name!=="NoSuchBucket");
+function getConnection(){return connection??=findConnection().catch(error=>{connection=null;throw error;});}
 /** רמז לסיבה שהמפתח נדחה, לפי הצורה בלבד. הערך עצמו לעולם לא נכתב ליומן. */
 export function credentialHint(){
   const id=env("HF_S3_ACCESS_KEY_ID"),key=env("HF_S3_SECRET_ACCESS_KEY");
@@ -35,17 +43,22 @@ export function credentialHint(){
   if(!id.startsWith("HFAK"))return "HF_S3_ACCESS_KEY_ID does not start with HFAK, so it is not a Hugging Face S3 key";
   return "the key format is valid, so the key was revoked, or its token was deleted or refreshed";
 }
-/** כל פנייה לאחסון עוברת כאן, כדי שתקלת תשתית תסווג תמיד באותה צורה. */
-async function send(command:any):Promise<any>{
-  const s3=getClient();
-  try{return await s3.send(command);}
-  catch(error:any){
-    if(isNotFound(error))throw error;
-    const name=String(error?.name||error?.Code||"UnknownError");
-    if(CREDENTIAL_ERRORS.has(name))throw new StorageError("STORAGE_CREDENTIALS",`Hugging Face S3 rejected the configured credentials (${name}): ${credentialHint()}. Generate new S3 credentials at https://huggingface.co/settings/tokens, update HF_S3_ACCESS_KEY_ID and HF_S3_SECRET_ACCESS_KEY in Vercel, then redeploy.`,error);
-    throw new StorageError("STORAGE_UNAVAILABLE",`Storage request failed (${name}): ${error?.message||"unknown"}`,error);
-  }
+/** מסווג תקלת תשתית תמיד באותה צורה. */
+function classify(error:any):StorageError{
+  if(error instanceof StorageError)return error;
+  const name=String(error?.name||error?.Code||"UnknownError");
+  if(CREDENTIAL_ERRORS.has(name))return new StorageError("STORAGE_CREDENTIALS",`Hugging Face S3 rejected the configured credentials (${name}): ${credentialHint()}. Generate new S3 credentials at https://huggingface.co/settings/tokens, update HF_S3_ACCESS_KEY_ID and HF_S3_SECRET_ACCESS_KEY in Vercel, then redeploy.`,error);
+  if(isBucketMissing(error)){connection=null;return new StorageError("STORAGE_BUCKET","The storage bucket no longer exists or the key lost access to it.",error);}
+  return new StorageError("STORAGE_UNAVAILABLE",`Storage request failed (${name}): ${error?.message||"unknown"}`,error);
 }
+/** כל פנייה לאחסון עוברת כאן. ה-Bucket מתווסף לפקודה אחרי שנמצא. */
+async function send(build:(bucket:string)=>any):Promise<any>{
+  const{s3,target}=await getConnection();
+  try{return await s3.send(build(target.bucket));}
+  catch(error:any){if(isNotFound(error))throw error;throw classify(error);}
+}
+/** בודק שה-Bucket קיים ונגיש. קובץ חסר אינו תקלה, Bucket חסר כן. */
+export async function checkStorage(){await send(Bucket=>new ListObjectsV2Command({Bucket,MaxKeys:1}));}
 /** תשובת שגיאה אחידה לכל נקודות הקצה, בלי לחשוף פרטי תשתית לדפדפן. */
 export function sendFailure(res:any,scope:string,error:any,extra:Record<string,unknown>={}){
   if(error instanceof StorageError){
@@ -92,15 +105,15 @@ export async function requireUser(req:any){
 }
 export async function requireAdmin(req:any){const user=await requireUser(req);return user?.role==="admin"?user:null;}
 
-export async function putJson(objectKey:string,value:unknown){await send(new PutObjectCommand({Bucket:bucket,Key:objectKey,Body:JSON.stringify(value),ContentType:"application/json; charset=utf-8"}));}
-export async function getJson<T>(objectKey:string):Promise<T|null>{try{const result=await send(new GetObjectCommand({Bucket:bucket,Key:objectKey}));const text=await result.Body?.transformToString();return text?JSON.parse(text) as T:null;}catch(error:any){if(isNotFound(error))return null;throw error;}}
-export async function getObject(objectKey:string){return send(new GetObjectCommand({Bucket:bucket,Key:objectKey}));}
-export async function putObject(objectKey:string,body:Buffer,contentType:string){await send(new PutObjectCommand({Bucket:bucket,Key:objectKey,Body:body,ContentType:contentType}));}
-export async function objectExists(objectKey:string){try{await send(new HeadObjectCommand({Bucket:bucket,Key:objectKey}));return true;}catch(error:any){if(isNotFound(error))return false;throw error;}}
-export async function signedUpload(objectKey:string,contentType:string){return getSignedUrl(getClient(),new PutObjectCommand({Bucket:bucket,Key:objectKey,ContentType:contentType}),{expiresIn:900});}
-export async function signedDownload(objectKey:string){return getSignedUrl(getClient(),new GetObjectCommand({Bucket:bucket,Key:objectKey}),{expiresIn:3600});}
-export async function removeObject(objectKey:string){await send(new DeleteObjectCommand({Bucket:bucket,Key:objectKey}));}
-export async function listKeys(prefix:string){const result=await send(new ListObjectsV2Command({Bucket:bucket,Prefix:prefix}));return(result.Contents||[]).map((i:any)=>i.Key).filter(Boolean) as string[];}
+export async function putJson(objectKey:string,value:unknown){await send(Bucket=>new PutObjectCommand({Bucket,Key:objectKey,Body:JSON.stringify(value),ContentType:"application/json; charset=utf-8"}));}
+export async function getJson<T>(objectKey:string):Promise<T|null>{try{const result=await send(Bucket=>new GetObjectCommand({Bucket,Key:objectKey}));const text=await result.Body?.transformToString();return text?JSON.parse(text) as T:null;}catch(error:any){if(isNotFound(error))return null;throw error;}}
+export async function getObject(objectKey:string){return send(Bucket=>new GetObjectCommand({Bucket,Key:objectKey}));}
+export async function putObject(objectKey:string,body:Buffer,contentType:string){await send(Bucket=>new PutObjectCommand({Bucket,Key:objectKey,Body:body,ContentType:contentType}));}
+export async function objectExists(objectKey:string){try{await send(Bucket=>new HeadObjectCommand({Bucket,Key:objectKey}));return true;}catch(error:any){if(isNotFound(error))return false;throw error;}}
+export async function signedUpload(objectKey:string,contentType:string){const{s3,target}=await getConnection();return getSignedUrl(s3,new PutObjectCommand({Bucket:target.bucket,Key:objectKey,ContentType:contentType}),{expiresIn:900});}
+export async function signedDownload(objectKey:string){const{s3,target}=await getConnection();return getSignedUrl(s3,new GetObjectCommand({Bucket:target.bucket,Key:objectKey}),{expiresIn:3600});}
+export async function removeObject(objectKey:string){await send(Bucket=>new DeleteObjectCommand({Bucket,Key:objectKey}));}
+export async function listKeys(prefix:string){const result=await send(Bucket=>new ListObjectsV2Command({Bucket,Prefix:prefix}));return(result.Contents||[]).map((i:any)=>i.Key).filter(Boolean) as string[];}
 export async function ensureProfile(userId:string){if(await objectExists(profileKey(userId)))return false;await putJson(profileKey(userId),{userId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),role:"user"});return true;}
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jerusalem"}).format(new Date());
 export async function updateStats(delta:Record<string,number>){
@@ -109,3 +122,9 @@ export async function updateStats(delta:Record<string,number>){
   if(delta.voiceoversCreated){const day=today();current.voiceoversToday=(current.day===day?Number(current.voiceoversToday||0):0)+delta.voiceoversCreated;current.day=day;}
   current.lastUpdated=new Date().toISOString();await putJson(statsKey,current);return current;
 }
+
+/** הצפנה של עוגייה זמנית (AES-256-GCM), כדי שהדפדפן יחזיק אותה בלי שאפשר יהיה לקרוא או לשנות אותה. */
+const sealKey=()=>createHash("sha256").update(`voicemaster-seal:${sessionSecret()}`).digest();
+export function seal(value:object,seconds:number):string{const iv=randomBytes(12),c=createCipheriv("aes-256-gcm",sealKey(),iv),body=Buffer.concat([c.update(JSON.stringify({...value,exp:Date.now()+seconds*1000}),"utf8"),c.final()]);return Buffer.concat([iv,c.getAuthTag(),body]).toString("base64url");}
+export function unseal<T>(value:string|undefined):T|null{try{const b=Buffer.from(String(value||""),"base64url"),d=createDecipheriv("aes-256-gcm",sealKey(),b.subarray(0,12));d.setAuthTag(b.subarray(12,28));const data=JSON.parse(Buffer.concat([d.update(b.subarray(28)),d.final()]).toString("utf8"));return data.exp>Date.now()?data:null;}catch{return null;}}
+export const readCookie=(req:any,name:string)=>String(req.headers?.cookie||"").split(/;\s*/).find(c=>c.startsWith(`${name}=`))?.slice(name.length+1);
