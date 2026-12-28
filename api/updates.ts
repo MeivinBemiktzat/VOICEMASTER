@@ -1,6 +1,6 @@
 import type { VercelRequest,VercelResponse } from "@vercel/node";
 import { randomUUID } from "node:crypto";
-import { getJson,putJson,requireUser,requireAdmin,displayUsername } from "./lib/storage.js";
+import { getJson,putJson,requireUser,requireAdmin,displayUsername, sendFailure } from "./_lib/storage.js";
 type Comment={id:string;userId:string;username:string;body:string;createdAt:string;replyTo?:string};
 type Topic={id:string;title:string;body:string;createdAt:string;updatedAt:string;authorId:string;authorName:string;comments:Comment[]};
 const indexKey="_system/updates/index.json"; const topicKey=(id:string)=>`_system/updates/${id}.json`;
@@ -17,4 +17,4 @@ export default async function handler(req:VercelRequest,res:VercelResponse){try{
  if(req.method==="DELETE"){if(user.role!=="admin")return send(res,403,{error:"רק מנהלים יכולים למחוק"});const commentId=clean(b.commentId,80);topic.comments=topic.comments.filter(c=>c.id!==commentId);topic.updatedAt=new Date().toISOString();await putJson(topicKey(id),topic);return send(res,200,{ok:true});}
  if(req.method==="PUT"){if(user.role!=="admin")return send(res,403,{error:"רק מנהלים יכולים לערוך"});const comment=topic.comments.find(c=>c.id===clean(b.commentId,80));if(!comment)return send(res,404,{error:"התגובה לא נמצאה"});comment.body=clean(b.body,12000);topic.updatedAt=new Date().toISOString();await putJson(topicKey(id),topic);return send(res,200,{comment});}
  return send(res,405,{error:"Method not allowed"});
-}catch(e:any){console.error("[VoiceMaster][updates]",e?.stack||e);return send(res,500,{error:e?.message||"Updates error"});}}
+}catch(e:any){return sendFailure(res,"updates",e);}}

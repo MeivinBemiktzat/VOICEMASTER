@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { getJson, statsKey } from "./lib/storage.js";
+import { getJson, statsKey, sendFailure } from "./_lib/storage.js";
 
 export default async function handler(_req: VercelRequest, res: VercelResponse) {
   try {
@@ -11,6 +11,6 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
       totalCharacters: 0,
     });
   } catch (error: any) {
-    res.status(500).json({ error: error?.message || "Storage error" });
+    sendFailure(res, "stats", error);
   }
 }

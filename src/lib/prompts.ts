@@ -25,10 +25,4 @@ export const prompts = {
 
   podcastScript: (topic: string, nameA: string, nameB: string, length: string) =>
     `כתוב בעברית בלבד דו-שיח ${length} וטבעי לפודקאסט בין שני דוברים בנושא "${topic}". שמות הדוברים הם ${nameA} ו${nameB}. כל שורה חייבת להתחיל בשם הדובר, נקודתיים ואז הטקסט, למשל "${nameA}: שלום וברוכים הבאים". הדוברים מתחלפים בכל שורה. אל תשתמש בכותרות, רשימות, כוכביות, סולמיות, Markdown, קוד או תגיות. החזר רק את הדו-שיח הנקי.`,
-
-  narration: (styleInstruction: string, text: string) =>
-    `בצע קריינות בעברית. סגנון ההקראה: ${styleInstruction}. הקרא בדיוק את הטקסט הבא ללא הוספת מילים: ${text}`,
-
-  podcastNarration: (styleInstruction: string, text: string) =>
-    `הקרא את השיחה הבאה בעברית כפודקאסט. סגנון ההקראה: ${styleInstruction}. הקרא בדיוק את הטקסט ללא הוספת מילים:\n${text}`,
 };

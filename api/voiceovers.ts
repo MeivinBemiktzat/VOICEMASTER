@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { randomUUID } from "node:crypto";
-import { requireUser, updateStats } from "./lib/storage.js";
+import { requireUser, updateStats, sendFailure } from "./_lib/storage.js";
 
 function sendError(res: VercelResponse, status: number, message: string) {
   res.status(status).json({ error: message });
@@ -30,7 +30,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return sendError(res, 405, "Method not allowed");
   } catch (error: any) {
-    console.error("[VoiceMaster][voiceovers][ERROR]", JSON.stringify({ requestId, method: req.method, url: req.url, message: error?.message, name: error?.name, stack: error?.stack }));
-    return sendError(res, 500, error?.message || "Storage error");
+    return sendFailure(res, "voiceovers", error);
   }
 }

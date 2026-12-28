@@ -1,5 +1,5 @@
 import type { VercelRequest,VercelResponse } from "@vercel/node";
-import { getJson,putJson,requireAdmin,usersKey,profileKey,effectiveRole,displayUsername,canonicalUsername } from "./lib/storage.js";
+import { getJson,putJson,requireAdmin,usersKey,profileKey,effectiveRole,displayUsername,canonicalUsername, sendFailure } from "./_lib/storage.js";
 
 type UserIndex=Record<string,{userId:string;salt:string;hash:string}>;
 function send(res:VercelResponse,status:number,body:unknown){return res.status(status).json(body);}
@@ -32,5 +32,5 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    return send(res,200,{user:{userId,username:displayUsername(profile.username),role:effectiveRole(profile)}});
   }
   return send(res,405,{error:"Method not allowed"});
- }catch(error:any){console.error("[VoiceMaster][admin][ERROR]",error?.stack||error);return send(res,500,{error:error?.message||"Admin error"});}
+ }catch(error:any){return sendFailure(res,"admin",error);}
 }
