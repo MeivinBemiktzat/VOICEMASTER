@@ -1,0 +1,376 @@
+import { useSyncExternalStore } from "react";
+import { clipDuration, clipEnd, MAX_PROJECT_SECONDS, PEAK_RATE, projectEnd, type Clip, type ClipKind, type Project, type Range, type Source, type StudioTrack, type TrackRole } from "./types";
+import * as edits from "./edits";
+import * as db from "./db";
+import { activeRegions, loudnessGain } from "./dsp";
+import { channelsOf, decodeBlob, peaksOf, primeSource, releaseSources, renderProject, sourceBuffer } from "./engine";
+import { encodeWavChannels } from "../audio/wav";
+import { LOCAL_OWNER, storageMessage } from "../localTracks";
+
+export type Tool = "select" | "razor";
+export type SaveState = "saved" | "saving" | "error";
+
+export interface StudioState {
+  ready: boolean;
+  project: Project;
+  sources: Map<string, Source>;
+  selection: string[];
+  selectedTrack: string | null;
+  range: Range | null;
+  tool: Tool;
+  snap: boolean;
+  zoom: number;
+  busy: string | null;
+  canUndo: string | null;
+  canRedo: string | null;
+  save: SaveState;
+  clipboard: Clip[];
+}
+
+const listeners = new Set<() => void>();
+let state: StudioState = {
+  ready: false, project: edits.makeProject(LOCAL_OWNER), sources: new Map(), selection: [], selectedTrack: null, range: null,
+  tool: "select", snap: true, zoom: 40, busy: null, canUndo: null, canRedo: null, save: "saved", clipboard: [],
+};
+type Entry = { label: string; project: Project };
+let undoStack: Entry[] = [], redoStack: Entry[] = [], gesture: Entry | null = null;
+
+export const getStudio = () => state;
+export const subscribeStudio = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const useStudio = () => useSyncExternalStore(subscribeStudio, getStudio);
+
+export function setStudio(patch: Partial<StudioState>) {
+  state = { ...state, ...patch };
+  listeners.forEach((listener) => listener());
+}
+const historyFlags = () => ({ canUndo: undoStack[undoStack.length - 1]?.label ?? null, canRedo: redoStack[redoStack.length - 1]?.label ?? null });
+
+// ───────────── שמירה אוטומטית ─────────────
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingSave: Promise<void> = Promise.resolve();
+const LAST_PROJECT = "voicemaster_last_project";
+
+function queueSave() {
+  if (!state.ready) return;
+  clearTimeout(saveTimer);
+  if (state.save !== "saving") setStudio({ save: "saving" });
+  saveTimer = setTimeout(() => void flushSave(), 700);
+}
+export function flushSave(): Promise<void> {
+  clearTimeout(saveTimer);
+  const { project } = state;
+  pendingSave = pendingSave.then(async () => {
+    try {
+      await db.saveProject(project);
+      localStorage.setItem(`${LAST_PROJECT}:${project.ownerId}`, project.id);
+      if (state.project === project) setStudio({ save: "saved" });
+    } catch (error) {
+      console.error("[VoiceMaster][studio] save failed", error);
+      setStudio({ save: "error" });
+    }
+  });
+  return pendingSave;
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { if (state.save === "saving") void flushSave(); });
+}
+
+// ───────────── היסטוריה ─────────────
+
+const HISTORY_LIMIT = 100;
+function apply(project: Project) {
+  const ids = new Set(project.clips.map((c) => c.id));
+  setStudio({
+    project: { ...project, updatedAt: Date.now() },
+    selection: state.selection.every((id) => ids.has(id)) ? state.selection : state.selection.filter((id) => ids.has(id)),
+    selectedTrack: project.tracks.some((t) => t.id === state.selectedTrack) ? state.selectedTrack : null,
+  });
+  queueSave();
+}
+/** עריכה עם צעד ביטול. */
+export function commit(label: string, change: (project: Project) => Project) {
+  const before = state.project, after = change(before);
+  if (after === before) return;
+  if (projectEnd(after) > MAX_PROJECT_SECONDS) throw new Error("הפרויקט מוגבל לשעה אחת.");
+  undoStack = [...undoStack.slice(-HISTORY_LIMIT + 1), { label, project: before }];
+  redoStack = [];
+  apply(after);
+  setStudio(historyFlags());
+}
+/** גרירה והזזת מחוון: צעד ביטול אחד לכל המחווה. */
+export function beginGesture(label: string) { gesture ??= { label, project: state.project }; }
+export function gestureUpdate(change: (project: Project) => Project) { apply(change(gesture ? gesture.project : state.project)); }
+export function endGesture() {
+  const entry = gesture;
+  gesture = null;
+  if (!entry || entry.project.clips === state.project.clips && entry.project.tracks === state.project.tracks && entry.project.master === state.project.master) return;
+  undoStack = [...undoStack.slice(-HISTORY_LIMIT + 1), entry];
+  redoStack = [];
+  setStudio(historyFlags());
+}
+export function cancelGesture() { if (gesture) { const { project } = gesture; gesture = null; apply(project); } }
+
+function step(from: Entry[], to: Entry[]): boolean {
+  const entry = from.pop();
+  if (!entry) return false;
+  to.push({ label: entry.label, project: state.project });
+  // שם הפרויקט אינו חלק מהיסטוריית העריכה.
+  apply({ ...entry.project, name: state.project.name });
+  setStudio(historyFlags());
+  return true;
+}
+export const undo = () => step(undoStack, redoStack);
+export const redo = () => step(redoStack, undoStack);
+
+// ───────────── פרויקטים ─────────────
+
+let openToken = 0;
+async function activate(project: Project) {
+  const token = ++openToken, sources = new Map<string, Source>();
+  for (const id of new Set(project.clips.map((c) => c.sourceId))) {
+    const source = await db.loadSource(id);
+    if (source) sources.set(id, source);
+  }
+  if (token !== openToken) return;
+  const missing = project.clips.filter((c) => !sources.has(c.sourceId)).length;
+  undoStack = []; redoStack = []; gesture = null;
+  releaseSources(new Set(sources.keys()));
+  setStudio({
+    ready: true, sources, selection: [], selectedTrack: null, range: null, save: "saved", ...historyFlags(),
+    project: missing ? { ...project, clips: project.clips.filter((c) => sources.has(c.sourceId)) } : project,
+  });
+  if (missing) console.warn(`[VoiceMaster][studio] ${missing} clips lost their audio`);
+}
+
+let owner: string | null = null;
+let opening: Promise<void> = Promise.resolve();
+/** פותח את הפרויקט האחרון של המשתמש. נקרא כשההתחברות ידועה. */
+export function openStudio(ownerId: string): Promise<void> {
+  if (owner === ownerId) return opening;
+  const first = owner === null;
+  owner = ownerId;
+  opening = opening.then(async () => {
+    try {
+      if (!first && state.save === "saving") await flushSave();
+      if (ownerId !== LOCAL_OWNER) await db.adoptProjects(LOCAL_OWNER, ownerId);
+      const mine = (await db.allProjects()).filter((p) => p.ownerId === ownerId).sort((a, b) => b.updatedAt - a.updatedAt);
+      const last = localStorage.getItem(`${LAST_PROJECT}:${ownerId}`);
+      await activate(mine.find((p) => p.id === last) ?? mine[0] ?? edits.makeProject(ownerId));
+      if (first) void db.collectGarbage().catch(() => undefined);
+    } catch (error) {
+      console.error("[VoiceMaster][studio] open failed", error);
+      setStudio({ ready: true, project: { ...state.project, ownerId }, save: "error" });
+    }
+  });
+  return opening;
+}
+export async function listProjects(): Promise<Project[]> {
+  await pendingSave;
+  const ownerId = state.project.ownerId;
+  return (await db.allProjects()).filter((p) => p.ownerId === ownerId).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+export async function createProject(name?: string) {
+  if (state.save === "saving") await flushSave();
+  await activate(edits.makeProject(state.project.ownerId, name?.trim() || "פרויקט חדש"));
+  queueSave();
+}
+export async function openProject(id: string) {
+  if (state.save === "saving") await flushSave();
+  const project = (await db.allProjects()).find((p) => p.id === id && p.ownerId === state.project.ownerId);
+  if (!project) throw new Error("הפרויקט לא נמצא.");
+  await activate(project);
+  await flushSave();
+}
+export async function duplicateProject() {
+  await activate({ ...state.project, id: edits.newId(), name: `${state.project.name} (עותק)`, createdAt: Date.now() });
+  await flushSave();
+}
+export async function removeProject(id: string) {
+  await db.deleteProject(id);
+  if (id !== state.project.id) return;
+  const [next] = await listProjects();
+  await activate(next ?? edits.makeProject(state.project.ownerId));
+}
+export function renameProject(name: string) {
+  if (!name.trim() || name === state.project.name) return;
+  setStudio({ project: { ...state.project, name: name.trim(), updatedAt: Date.now() } });
+  queueSave();
+}
+
+// ───────────── הוספת אודיו ─────────────
+
+export async function addSource(input: { blob: Blob; name: string; kind: ClipKind; origin?: string }): Promise<Source> {
+  await opening;
+  if (input.origin) for (const source of state.sources.values()) if (source.origin === input.origin) return source;
+  const buffer = await decodeBlob(input.blob);
+  if (buffer.duration < MIN_SOURCE) throw new Error("קובץ השמע קצר מדי או ריק.");
+  if (buffer.duration > MAX_PROJECT_SECONDS) throw new Error("אפשר להוסיף קובץ של עד שעה.");
+  const source: Source = { ...input, id: edits.newId(), duration: buffer.duration, peaks: peaksOf(buffer), createdAt: Date.now() };
+  primeSource(source.id, buffer);
+  try { await db.saveSource(source); } catch (error) { throw new Error(storageMessage(error)); }
+  setStudio({ sources: new Map(state.sources).set(source.id, source) });
+  return source;
+}
+const MIN_SOURCE = 0.03;
+
+export const roleOf = (kind: ClipKind): TrackRole =>
+  kind === "music" ? "music" : kind === "effect" ? "effect" : kind === "narration" || kind === "podcast" || kind === "recording" ? "voice" : "audio";
+
+const overlaps = (project: Project, trackId: string, start: number, end: number) =>
+  project.clips.some((c) => c.trackId === trackId && c.start < end - 0.01 && clipEnd(c) > start + 0.01);
+
+export interface PlaceOptions { trackId?: string; start?: number; label?: string; /** דילוג על תחילת המקור */ offset?: number }
+/** מציב מקור על הציר. בלי ערוץ מפורש נבחר ערוץ מתאים, ובלי זמן: אחרי הקליפ האחרון בערוץ. */
+export function placeSource(source: Source, options: PlaceOptions = {}): Clip {
+  let project = state.project, trackId = options.trackId && project.tracks.some((t) => t.id === options.trackId) ? options.trackId : undefined;
+  const role = roleOf(source.kind);
+  if (!trackId) {
+    const fits = project.tracks.filter((t) => t.role === role);
+    const free = options.start === undefined ? fits[0] : fits.find((t) => !overlaps(project, t.id, options.start!, options.start! + source.duration));
+    if (free) trackId = free.id;
+    else { const track = edits.makeTrack(role, project); project = { ...project, tracks: [...project.tracks, track] }; trackId = track.id; }
+  }
+  const end = project.clips.filter((c) => c.trackId === trackId).reduce((max, c) => Math.max(max, clipEnd(c)), 0);
+  const offset = Math.min(Math.max(0, options.offset ?? 0), Math.max(0, source.duration - 0.05));
+  const clip: Clip = {
+    id: edits.newId(), trackId, sourceId: source.id, name: source.name, kind: source.kind, start: Math.max(0, options.start ?? end), offset, length: source.duration - offset,
+    speed: 1, keepPitch: true, pitch: 0, gain: 1, fadeIn: 0, fadeOut: 0, muted: false, effects: [],
+  };
+  commit(options.label ?? `הוספת ${source.name}`, () => ({ ...project, clips: [...project.clips, clip] }));
+  setStudio({ selection: [clip.id], selectedTrack: clip.trackId });
+  return clip;
+}
+export async function addAudio(input: { blob: Blob; name: string; kind: ClipKind; origin?: string }, options?: PlaceOptions): Promise<Clip> {
+  return placeSource(await addSource(input), options);
+}
+
+// ───────────── פעולות ─────────────
+
+export const clipById = (id: string) => state.project.clips.find((c) => c.id === id);
+export const selectedClips = () => state.project.clips.filter((c) => state.selection.includes(c.id));
+export const select = (ids: string[]) => setStudio({ selection: ids, selectedTrack: ids.length ? clipById(ids[ids.length - 1])?.trackId ?? state.selectedTrack : state.selectedTrack });
+
+export function updateClips(ids: string[], patch: Partial<Clip> | ((clip: Clip) => Partial<Clip>), label = "עדכון קליפ") {
+  commit(label, (p) => edits.mapClips(p, ids, (c) => ({ ...c, ...(typeof patch === "function" ? patch(c) : patch) })));
+}
+export const updateTrack = (id: string, patch: Partial<StudioTrack>, label = "עדכון ערוץ") => commit(label, (p) => edits.mapTrack(p, id, patch));
+
+export function addTrack(role: TrackRole = "audio", name?: string): StudioTrack {
+  const track = edits.makeTrack(role, state.project, name);
+  commit("הוספת ערוץ", (p) => ({ ...p, tracks: [...p.tracks, track] }));
+  setStudio({ selectedTrack: track.id });
+  return track;
+}
+export const removeTrack = (id: string) => commit("מחיקת ערוץ", (p) => ({ ...p, tracks: p.tracks.filter((t) => t.id !== id), clips: p.clips.filter((c) => c.trackId !== id) }));
+export const moveTrack = (id: string, by: number) => commit("הזזת ערוץ", (p) => {
+  const from = p.tracks.findIndex((t) => t.id === id), to = Math.max(0, Math.min(p.tracks.length - 1, from + by));
+  if (from < 0 || from === to) return p;
+  const tracks = [...p.tracks]; tracks.splice(to, 0, ...tracks.splice(from, 1));
+  return { ...p, tracks };
+});
+
+/** מפצל בנקודת זמן. בלי בחירה מפצל את כל הקליפים שמתחת לסמן. */
+export function split(time: number, ids: string[] = state.selection): number {
+  const hit = (list: Clip[]) => list.filter((c) => time > c.start && time < clipEnd(c)).map((c) => c.id);
+  const chosen = hit(state.project.clips.filter((c) => ids.includes(c.id)));
+  const targets = chosen.length ? chosen : hit(state.project.clips);
+  let right: string[] = [];
+  commit("פיצול", (p) => { const result = edits.splitAt(p, time, targets); right = result.right; return right.length ? result.project : p; });
+  if (right.length) select(right);
+  return right.length;
+}
+export function removeSelected(ripple = false) {
+  const { range, selection } = state;
+  if (selection.length) commit(ripple ? "מחיקה וצמצום" : "מחיקה", (p) => edits.removeClips(p, selection, ripple));
+  else if (range) { commit("מחיקת טווח", (p) => edits.deleteRange(p, range.start, range.end, range.trackId, ripple)); setStudio({ range: null }); }
+}
+export function copy() { const clips = selectedClips(); if (clips.length) setStudio({ clipboard: clips }); return clips.length; }
+export function paste(time: number) {
+  const { clipboard, project } = state;
+  if (!clipboard.length) return;
+  const base = Math.min(...clipboard.map((c) => c.start)), fallback = project.tracks[0]?.id;
+  if (!fallback) return;
+  const clips = clipboard.filter((c) => state.sources.has(c.sourceId)).map((c) => ({ ...c, id: edits.newId(), start: time + c.start - base, trackId: project.tracks.some((t) => t.id === c.trackId) ? c.trackId : fallback }));
+  commit("הדבקה", (p) => ({ ...p, clips: [...p.clips, ...clips] }));
+  select(clips.map((c) => c.id));
+}
+export function duplicate(ids: string[] = state.selection): Clip[] {
+  const clips = state.project.clips.filter((c) => ids.includes(c.id));
+  if (!clips.length) return [];
+  const span = Math.max(...clips.map(clipEnd)) - Math.min(...clips.map((c) => c.start));
+  const copies = clips.map((c) => ({ ...c, id: edits.newId(), start: c.start + span }));
+  commit("שכפול", (p) => ({ ...p, clips: [...p.clips, ...copies] }));
+  select(copies.map((c) => c.id));
+  return copies;
+}
+
+/** מריץ פעולה ממושכת עם חיווי, ומונע הפעלה כפולה. */
+export async function busy<T>(label: string, task: () => Promise<T>): Promise<T> {
+  if (state.busy) throw new Error(`פעולה אחרת עדיין רצה: ${state.busy}`);
+  setStudio({ busy: label });
+  try { return await task(); } finally { setStudio({ busy: null }); }
+}
+
+async function renderClips(ids: string[]) {
+  const clips = state.project.clips.filter((c) => ids.includes(c.id));
+  if (!clips.length) throw new Error("לא נבחרו קליפים.");
+  const start = Math.min(...clips.map((c) => c.start));
+  const buffer = await renderProject({ ...state.project, clips: clips.map((c) => ({ ...c, start: c.start - start })) }, state.sources, { dry: true });
+  return { clips, start, buffer };
+}
+/** ממזג קליפים (כולל האפקטים שלהם) לקליפ אחד. המקור נשמר וניתן לביטול. */
+export const merge = (ids: string[] = state.selection) => busy("ממזג קליפים", async () => {
+  const { clips, start, buffer } = await renderClips(ids);
+  const first = [...clips].sort((a, b) => a.start - b.start)[0];
+  const source = await addSource({ blob: encodeWavChannels(channelsOf(buffer), buffer.sampleRate), name: clips.length > 1 ? `${first.name} (ממוזג)` : first.name, kind: first.kind });
+  const merged: Clip = { ...first, id: edits.newId(), sourceId: source.id, name: source.name, start, offset: 0, length: source.duration, speed: 1, pitch: 0, gain: 1, fadeIn: 0, fadeOut: 0, effects: [], muted: false };
+  commit("מיזוג", (p) => ({ ...p, clips: [...p.clips.filter((c) => !ids.includes(c.id)), merged] }));
+  select([merged.id]);
+  return merged;
+});
+
+export const normalize = (ids: string[] = state.selection, targetDb = -18) => busy("מאזן עוצמה", async () => {
+  const gains = new Map<string, number>();
+  for (const clip of state.project.clips.filter((c) => ids.includes(c.id))) {
+    const source = state.sources.get(clip.sourceId);
+    if (!source) continue;
+    const buffer = await sourceBuffer(source), rate = buffer.sampleRate;
+    gains.set(clip.id, loudnessGain(channelsOf(buffer).map((c) => c.subarray(Math.floor(clip.offset * rate), Math.ceil((clip.offset + clip.length) * rate))), rate, targetDb));
+  }
+  if (!gains.size) throw new Error("לא נבחרו קליפים.");
+  updateClips([...gains.keys()], (c) => ({ gain: Math.min(8, gains.get(c.id)!) }), "איזון עוצמה");
+  return gains.size;
+});
+
+/** מסיר שקטים ארוכים ומשאיר הפסקה טבעית. מחזיר כמה שניות נחסכו. */
+export function removeSilence(ids: string[] = state.selection, minGap = 0.6, keep = 0.15): number {
+  const before = state.project.clips.filter((c) => ids.includes(c.id)).reduce((sum, c) => sum + clipDuration(c), 0);
+  let saved = 0;
+  commit("הסרת שקטים", (project) => {
+    let next = project, changed = false;
+    for (const id of ids) {
+      const clip = next.clips.find((c) => c.id === id), source = clip && state.sources.get(clip.sourceId);
+      if (!clip || !source) continue;
+      const slice = source.peaks.subarray(Math.floor(clip.offset * PEAK_RATE), Math.ceil((clip.offset + clip.length) * PEAK_RATE));
+      const regions = activeRegions(slice, PEAK_RATE, { minGap: Math.max(0.05, minGap - 2 * keep) * clip.speed, pad: keep * clip.speed, minLength: 0.05 })
+        .map(([a, b]): [number, number] => [a, Math.min(b, clip.length)]);
+      const total = regions.reduce((sum, [a, b]) => sum + b - a, 0);
+      if (!regions.length || clip.length - total < 0.05) continue;
+      saved += (clip.length - total) / clip.speed; changed = true;
+      next = edits.replaceWithRegions(next, id, regions);
+    }
+    return changed ? next : project;
+  });
+  return before ? saved : 0;
+}
+
+export function fitToProject(id: string, end?: number) {
+  const clip = clipById(id), source = clip && state.sources.get(clip.sourceId);
+  if (!clip || !source) throw new Error("הקליפ לא נמצא.");
+  const target = end ?? Math.max(0, ...state.project.clips.filter((c) => c.kind !== "music" && c.id !== id).map(clipEnd)) + 1.5;
+  if (target <= clip.start + 0.5) throw new Error("אין קריינות להתאים אליה את המוזיקה.");
+  commit("התאמת אורך מוזיקה", (p) => edits.fitClip(p, id, target, source.duration));
+}
+export const crossfadeClips = (ids: string[] = state.selection, seconds = 0.6) => commit("מעבר הדרגתי", (p) => edits.crossfade(p, ids, seconds));
+export const renderMix = (range?: { start: number; end: number } | null) => busy("מעבד את המיקס", () => renderProject(state.project, state.sources, { range }));

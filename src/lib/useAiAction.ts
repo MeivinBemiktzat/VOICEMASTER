@@ -1,32 +1,35 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "./ToastContext";
-import type { ApiCallError } from "./gemini";
+import { ApiCallError } from "./geminiClient";
 
-/** עוטף קריאת AI: מנהל מצב טעינה לפי מפתח ומציג שגיאות בעברית. */
+export const errorMessage = (error: unknown): string =>
+  error instanceof ApiCallError ? error.userMessage : error instanceof Error && /[\u05D0-\u05EA]/.test(error.message) ? error.message : "אירעה שגיאה. נסו שוב.";
+
+/** עוטף קריאת AI: מנהל מצב טעינה לפי מפתח, ביטול והודעות שגיאה בעברית. */
 export function useAiAction() {
   const showToast = useToast();
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => () => controller.current?.abort(), []);
 
-  const handleError = (e: unknown) => {
-    const err = e as ApiCallError;
-    if (err?.message === "Missing API Key") {
-      showToast("אנא הוסיפו מפתח API בתפריט שבראש העמוד");
-      return;
-    }
-    showToast(err?.userMessage || "אירעה שגיאה");
-  };
-
-  const run = async <T,>(key: string, task: () => Promise<T>, onDone?: (result: T) => void) => {
+  const run = useCallback(async <T,>(key: string, task: (signal: AbortSignal) => Promise<T>, onDone?: (result: T) => void | Promise<void>) => {
+    if (controller.current) return;
+    const current = new AbortController();
+    controller.current = current;
     setLoadingKey(key);
     try {
-      const result = await task();
-      if (result && onDone) onDone(result);
-    } catch (e) {
-      handleError(e);
+      const result = await task(current.signal);
+      if (!current.signal.aborted) await onDone?.(result);
+    } catch (error) {
+      if (current.signal.aborted) return;
+      console.error(`[VoiceMaster][${key}]`, error);
+      showToast(errorMessage(error));
     } finally {
+      controller.current = null;
       setLoadingKey(null);
     }
-  };
+  }, [showToast]);
 
-  return { loadingKey, run, handleError };
+  const cancel = useCallback(() => controller.current?.abort(), []);
+  return { loadingKey, run, cancel };
 }

@@ -1,88 +1,43 @@
 import { Link } from "react-router-dom";
-import { Mic, Podcast, History, Sparkles, KeyRound, ArrowLeft } from "lucide-react";
-import { uniqueVoiceCount } from "../lib/catalogs";
+import { AudioLines, Bot, Mic, Music, Podcast } from "lucide-react";
+import { useAppStore } from "../lib/AppStore";
+import TrackCard from "../components/TrackCard";
 
-const FEATURES = [
-  {
-    icon: Sparkles,
-    title: "כתיבה חכמה בעזרת AI",
-    text: "כתיבת טקסט אוטומטית, ריכוך, קיצור, תרגום, סיכום וניקוד — הכל בלחיצת כפתור.",
-  },
-  {
-    icon: Mic,
-    title: `+${uniqueVoiceCount} קולות קריינות`,
-    text: "מבחר עצום של קולות גבריים ונשיים בעברית, עם עשרות סגנונות הגשה שונים.",
-  },
-  {
-    icon: Podcast,
-    title: "סטודיו פודקאסט",
-    text: "יצירת תסריט דו-שיח אוטומטי והפקת אודיו עם שני דוברים וקולות נפרדים.",
-  },
-  {
-    icon: History,
-    title: "היסטוריית הקלטות",
-    text: "כל ההפקות שלך נשמרות במהלך הסשן, מוכנות להאזנה ולהורדה בכל רגע.",
-  },
+const START = [
+  { to: "/narration", icon: Mic, title: "קריינות", text: "מטקסט להקלטה, עם עשרות קולות וסגנונות הגשה בעברית." },
+  { to: "/podcast", icon: Podcast, title: "פודקאסט", text: "דו-שיח בשני קולות, מתסריט שלכם או מנושא." },
+  { to: "/music", icon: Music, title: "מוזיקת רקע", text: "מוזיקה לפי מצב רוח או תיאור, באורך שתבחרו." },
+  { to: "/editor", icon: AudioLines, title: "אולפן", text: "עריכה רב-ערוצית: חיתוך, אפקטים, מיקס וייצוא." },
 ];
 
 export default function Home() {
+  const { tracks, currentApiKey } = useAppStore();
   return (
-    <div className="home-landing space-y-14 sm:space-y-20">
-      <section className="hero-section flex items-center rounded-[2rem]">
-        <div className="max-w-3xl">
-          <span className="luxury-chip hero-kicker mb-4 inline-block">בינה מלאכותית · קריינות בעברית</span>
-          <h1 className="hero-title font-display text-3xl font-black leading-tight text-ink sm:text-5xl">
-            הפכו כל טקסט לקריינות מקצועית <span className="hero-gradient-text">תוך שניות</span>
-          </h1>
-          <p className="mt-4 max-w-xl text-sm text-mute sm:text-base">
-            VoiceMaster Studio הוא סטודיו קריינות ופודקאסטים מבוסס בינה מלאכותית של Gemini. כתבו, ערכו,
-            נקדו ותרגמו טקסט בעברית, ואז הפיקו קריינות איכותית במבחר עצום של קולות וסגנונות.
-          </p>
+    <div className="space-y-10">
+      <section className="home-hero rounded-2xl px-6 py-12 text-white sm:px-12 sm:py-20">
+        <div className="max-w-xl">
+          <h1 className="font-display text-4xl leading-tight sm:text-5xl">קריינות מקצועית בעברית, מהטקסט ועד המיקס</h1>
+          <p className="mt-4 max-w-md text-base leading-7 text-white/80">כותבים, מפיקים, עורכים ומוסיפים מוזיקה במקום אחד. או פשוט אומרים לסוכן מה צריך.</p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link to="/narration" className="btn btn-primary">
-              <Mic size={18} />
-              התחל להקליט קריינות
-              <ArrowLeft size={16} />
-            </Link>
-            <Link to="/podcast" className="btn btn-outline">
-              <Podcast size={18} />
-              צור פודקאסט
-            </Link>
+            <Link to="/narration" className="btn !min-h-12 bg-white !px-6 !text-base text-[#14123A] hover:bg-white/90"><Mic size={18} />הפקת קריינות</Link>
+            <button onClick={() => window.dispatchEvent(new Event("voicemaster:agent"))} className="btn !min-h-12 border border-white/40 !px-6 !text-base text-white hover:bg-white/10"><Bot size={18} />פתיחת הסוכן</button>
           </div>
         </div>
       </section>
-
-      <section>
-        <h2 className="mb-6 text-center font-display text-2xl font-black text-ink sm:text-3xl">
-          כל מה שצריך כדי להישמע מקצועי
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {FEATURES.map((f) => (
-            <div key={f.title} className="card rounded-2xl p-5 transition-transform duration-200 hover:-translate-y-1 sm:p-6">
-              <div className="mb-3 inline-flex rounded-xl bg-brand/10 p-2.5 text-brand">
-                <f.icon size={22} />
-              </div>
-              <h3 className="mb-1.5 text-sm font-black text-ink">{f.title}</h3>
-              <p className="text-xs text-mute">{f.text}</p>
-            </div>
-          ))}
-        </div>
+      {!currentApiKey && <p className="rounded-xl border border-line bg-surface px-5 py-4 leading-7 text-ink">להפקת קריינות נדרש מפתח Gemini אישי, ואפשר ליצור אותו בחינם ב-Google AI Studio. <Link to="/settings" className="font-bold text-brand underline">הוספת מפתח</Link></p>}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="כלי העבודה">
+        {START.map(({ to, icon: Icon, title, text }) => (
+          <Link key={to} to={to} className="rounded-xl border border-line bg-surface p-5 transition-colors hover:border-brand">
+            <Icon size={22} className="text-brand" /><h2 className="mt-3 font-bold text-ink">{title}</h2><p className="mt-1 text-sm leading-6 text-mute">{text}</p>
+          </Link>
+        ))}
       </section>
-
-      <section className="card flex flex-col items-center gap-4 rounded-[2rem] p-8 text-center sm:p-12">
-        <div className="rounded-2xl bg-brand/10 p-3 text-brand">
-          <KeyRound size={26} />
-        </div>
-        <h2 className="font-display text-xl font-black text-ink sm:text-2xl">מתחילים בשני צעדים פשוטים</h2>
-        <p className="max-w-lg text-xs text-mute sm:text-sm">
-          הגדירו מפתח Gemini API משלכם בכפתור "הגדר מפתח" בראש העמוד, ולאחר מכן גשו לסטודיו הקריינות או
-          הפודקאסט כדי להתחיל ליצור.
-        </p>
-        <Link to="/narration" className="btn btn-primary mt-1">
-          למעבר לסטודיו הקריינות
-          <ArrowLeft size={16} />
-        </Link>
-      </section>
+      {tracks.length > 0 && (
+        <section>
+          <div className="mb-3 flex items-center justify-between"><h2 className="font-bold text-ink">ממשיכים מכאן</h2><Link to="/history" className="text-sm font-bold text-brand hover:underline">לכל הספרייה</Link></div>
+          <div className="grid gap-3 md:grid-cols-2">{tracks.slice(0, 4).map((t) => <TrackCard key={t.id} track={t} />)}</div>
+        </section>
+      )}
     </div>
   );
 }

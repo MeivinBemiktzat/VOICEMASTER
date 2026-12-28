@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { resetCooldowns } from "../lib/geminiClient";
 import { readStoredArray, writeStored, STORAGE_KEYS } from "../lib/storage";
 
 export function useApiKeys() {
@@ -25,6 +26,7 @@ export function useApiKeys() {
   const addKey = useCallback((key: string) => {
     const trimmed = key.trim();
     if (!trimmed) return;
+    resetCooldowns();
     setSavedApiKeys((prev) => [...new Set([...prev, trimmed])]);
     setCurrentApiKey(trimmed);
   }, []);

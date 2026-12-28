@@ -1,334 +1,126 @@
-import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
-import { Mic2, Moon, Sun, KeyRound, Menu, X, Copy, Trash2, Check, Settings, Palette, Sparkles, ShieldCheck } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { AudioLines, Bell, Bot, CloudOff, Home, Info, Library, Loader2, LogIn, LogOut, Mail, Menu as MenuIcon, Mic, Moon, Music, Podcast, Settings, ShieldCheck, Sun, type LucideIcon } from "lucide-react";
 import { useDarkMode } from "../hooks/useDarkMode";
+import { useAuth } from "../lib/AuthContext";
 import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
-import { useAuth } from "../lib/AuthContext";
+import { openStudio } from "../lib/studio/store";
+import { stop as stopPlayback } from "../lib/studio/player";
+import AgentPanel from "./AgentPanel";
+import { Menu } from "./ui";
 
-const NAV_LINKS = [
-  { to: "/", label: "בית", end: true },
-  { to: "/narration", label: "סטודיו קריינות" },
-
-  { to: "/editor", label: "סטודיו עריכת אודיו" },
-  { to: "/podcast", label: "סטודיו פודקאסט" },
-  { to: "/updates", label: "עדכונים" },
-  { to: "/about", label: "אודות" },
-  { to: "/contact", label: "יצירת קשר" },
+interface Item { to: string; label: string; icon: LucideIcon }
+const WORK: Item[] = [
+  { to: "/narration", label: "קריינות", icon: Mic },
+  { to: "/podcast", label: "פודקאסט", icon: Podcast },
+  { to: "/music", label: "מוזיקה", icon: Music },
+  { to: "/editor", label: "אולפן", icon: AudioLines },
+  { to: "/history", label: "ספרייה", icon: Library },
 ];
-
-function maskKey(key: string) {
-  if (key.length <= 10) return key;
-  return `${key.slice(0, 6)}...${key.slice(-4)}`;
-}
-
-function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const { currentApiKey, savedApiKeys, addKey, removeKey, selectKey } = useAppStore();
-  const showToast = useToast();
-  const [input, setInput] = useState("");
-  const [accent, setAccent] = useState("blue");
-  const [compact, setCompact] = useState(false);
-
-  const handleAdd = () => {
-    if (!input.trim()) return;
-    addKey(input);
-    setInput("");
-    showToast("מפתח ה-API נשמר", "success");
-  };
-
-  const handleCopy = async (key: string) => {
-    try {
-      await navigator.clipboard.writeText(key);
-      showToast("מפתח ה-API הועתק", "success");
-    } catch {
-      showToast("לא ניתן להעתיק את המפתח");
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/25 p-4 backdrop-blur-sm sm:items-center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <section className="card w-full max-w-2xl overflow-hidden rounded-[2rem] shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-        <div className="flex items-center justify-between border-b border-line bg-soft/50 px-5 py-4 sm:px-7">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-brand/10 p-2 text-brand"><Settings size={20} /></div>
-            <div><h2 id="settings-title" className="font-display text-lg font-black text-ink">הגדרות האתר</h2><p className="text-xs text-mute">התאימו את הממשק ושמרו את המפתח שלכם</p></div>
-          </div>
-          <button onClick={onClose} className="btn btn-outline !size-9 !p-0" aria-label="סגור הגדרות"><X size={17} /></button>
-        </div>
-        <div className="grid gap-5 p-5 sm:grid-cols-2 sm:p-7">
-          <div className="rounded-2xl border border-line bg-bg/60 p-4 sm:col-span-2">
-            <div className="mb-3 flex items-center gap-2"><KeyRound size={17} className="text-brand" /><h3 className="font-bold text-ink">מפתחות Gemini API</h3></div>
-            <p className="mb-3 text-xs leading-5 text-mute">המפתחות נשמרים מקומית בדפדפן בלבד. בחרו מפתח פעיל או הוסיפו מפתח חדש.</p>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input type="password" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleAdd()} className="field flex-1" placeholder="הדביקו כאן מפתח Gemini" aria-label="מפתח Gemini חדש" />
-              <button onClick={handleAdd} className="btn btn-primary sm:px-5">הוסף מפתח</button>
-            </div>
-            <div className="mt-4 flex flex-col gap-2">
-              {savedApiKeys.length === 0 ? <p className="text-xs text-mute">אין מפתחות שמורים עדיין</p> : savedApiKeys.map((key) => <div key={key} className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2"><button onClick={() => selectKey(key)} className={`flex-1 truncate text-right text-xs font-bold ${key === currentApiKey ? "text-brand" : "text-mute"}`}>{key === currentApiKey && <Check size={12} className="ms-1 inline" />} {maskKey(key)}</button><button onClick={() => handleCopy(key)} className="rounded-lg p-1.5 text-mute hover:bg-soft hover:text-brand" title="העתק"><Copy size={13} /></button><button onClick={() => removeKey(key)} className="rounded-lg p-1.5 text-mute hover:bg-soft hover:text-danger" title="מחק"><Trash2 size={13} /></button></div>)}
-            </div>
-          </div>
-          <div className="rounded-2xl border border-line bg-bg/60 p-4">
-            <div className="mb-3 flex items-center gap-2"><Palette size={17} className="text-brand" /><h3 className="font-bold text-ink">צבע הדגשה</h3></div>
-            <div className="flex gap-2" role="group" aria-label="בחירת צבע הדגשה">
-              {[{ name: "blue", label: "כחול", className: "bg-brand" }, { name: "violet", label: "סגול", className: "bg-violet-500" }, { name: "sun", label: "זהב", className: "bg-sun" }].map((item) => <button key={item.name} onClick={() => setAccent(item.name)} className={`flex flex-1 items-center justify-center gap-2 rounded-xl border px-2 py-2 text-xs font-bold transition ${accent === item.name ? "border-brand bg-brand/10 text-ink" : "border-line text-mute hover:border-brand"}`}><span className={`size-3 rounded-full ${item.className}`} />{item.label}</button>)}
-            </div>
-          </div>
-          <div className="rounded-2xl border border-line bg-bg/60 p-4">
-            <div className="mb-3 flex items-center gap-2"><Sparkles size={17} className="text-brand" /><h3 className="font-bold text-ink">תצוגה</h3></div>
-            <label className="flex cursor-pointer items-center justify-between gap-3 text-xs font-bold text-ink"><span>מרווחים קומפקטיים</span><input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} className="size-4 accent-brand" /></label>
-            <p className="mt-2 text-[11px] leading-5 text-mute">מצמצם מעט את הרווחים בממשק כדי להציג יותר תוכן.</p>
-          </div>
-        </div>
-        <div className="flex justify-end border-t border-line px-5 py-4 sm:px-7"><button onClick={onClose} className="btn btn-primary">סיום ושמירה</button></div>
-      </section>
-    </div>
-  );
-}
-
-function ApiKeyPopover() {
-  const { currentApiKey, savedApiKeys, addKey, removeKey, selectKey } = useAppStore();
-  const showToast = useToast();
-  const [open, setOpen] = useState(false);
-  const [input, setInput] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function onClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, []);
-
-  const handleAdd = () => {
-    if (!input.trim()) return;
-    addKey(input);
-    setInput("");
-    showToast("מפתח ה-API נשמר", "success");
-  };
-
-  const handleCopy = async (key: string) => {
-    try {
-      await navigator.clipboard.writeText(key);
-      showToast("מפתח ה-API הועתק", "success");
-    } catch {
-      showToast("לא ניתן להעתיק את המפתח");
-    }
-  };
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        className="btn btn-outline !px-2.5 sm:!px-3"
-        aria-label="ניהול מפתחות API"
-        title="ניהול מפתחות API"
-      >
-        <KeyRound size={18} />
-        <span className="hidden sm:inline">{currentApiKey ? "✓ מפתח פעיל" : "הגדר מפתח"}</span>
-      </button>
-      {open && (
-        <div className="card absolute left-0 top-[calc(100%+10px)] z-50 w-[min(360px,calc(100vw-24px))] rounded-2xl p-4 shadow-2xl sm:left-auto sm:right-0">
-          <h4 className="mb-1 text-sm font-bold text-ink">
-            <span className="text-brand">●</span> ניהול מפתחות API
-          </h4>
-          <p className="mb-3 text-xs text-mute">
-            הוסיפו כמה מפתחות Gemini, בחרו מפתח פעיל, העתיקו או מחקו. המפתחות נשמרים מקומית בדפדפן בלבד.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="password"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-              className="field flex-1 !py-2 text-xs"
-              placeholder="הדביקו כאן מפתח Gemini"
-            />
-            <button onClick={handleAdd} className="btn btn-primary !px-3 !py-2 text-[11px]">
-              הוסף
-            </button>
-          </div>
-          <div className="mt-3 border-t border-line pt-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10px] font-bold text-mute">מפתחות שמורים</span>
-              <span className="text-[10px] text-mute">{savedApiKeys.length}</span>
-            </div>
-            {savedApiKeys.length === 0 ? (
-              <div className="text-[10px] text-mute">אין מפתחות שמורים</div>
-            ) : (
-              <div className="space-y-2">
-                {savedApiKeys.map((key) => (
-                  <div
-                    key={key}
-                    className="flex items-center gap-1 rounded-lg border border-line bg-bg px-2 py-1.5"
-                  >
-                    <button
-                      onClick={() => selectKey(key)}
-                      className={`flex-1 truncate text-right text-[10px] font-bold ${
-                        key === currentApiKey ? "text-brand" : "text-mute"
-                      }`}
-                    >
-                      {key === currentApiKey && <Check size={11} className="ms-1 inline" />} {maskKey(key)}
-                    </button>
-                    <button
-                      onClick={() => handleCopy(key)}
-                      className="shrink-0 rounded p-1 text-mute hover:text-brand"
-                      title="העתק"
-                    >
-                      <Copy size={12} />
-                    </button>
-                    <button
-                      onClick={() => removeKey(key)}
-                      className="shrink-0 rounded p-1 text-mute hover:text-danger"
-                      title="מחק"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+const MORE: Item[] = [
+  { to: "/updates", label: "עדכונים", icon: Bell },
+  { to: "/about", label: "אודות", icon: Info },
+  { to: "/contact", label: "יצירת קשר", icon: Mail },
+];
 
 export default function Layout() {
   const { isDark, toggle } = useDarkMode();
-  const { user, logout } = useAuth();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const profileRef = useRef<HTMLDivElement>(null);
+  const { user, logout, unavailable } = useAuth();
+  const { ownerId } = useAppStore();
+  const showToast = useToast(), navigate = useNavigate(), { pathname } = useLocation();
+  const [agentOpen, setAgentOpen] = useState(false), [agentUsed, setAgentUsed] = useState(false);
+  const studio = pathname === "/editor";
+
+  useEffect(() => { if (ownerId) void openStudio(ownerId); }, [ownerId]);
+  useEffect(() => { if (agentOpen) setAgentUsed(true); }, [agentOpen]);
+  useEffect(() => { if (!studio) window.scrollTo(0, 0); }, [pathname, studio]);
   useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
-    };
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.code === "KeyJ") { e.preventDefault(); setAgentOpen((o) => !o); } };
+    const onOpen = () => setAgentOpen(true);
+    window.addEventListener("keydown", onKey); window.addEventListener("voicemaster:agent", onOpen);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("voicemaster:agent", onOpen); };
   }, []);
 
+  const signOut = async () => {
+    try { stopPlayback(); await logout(); navigate("/"); } catch (error) { showToast(error instanceof Error ? error.message : "לא ניתן להתנתק כרגע"); }
+  };
+  const navItem = ({ to, label, icon: Icon }: Item) => (
+    <NavLink key={to} to={to} title={studio ? label : undefined} aria-label={label}
+      className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${studio ? "justify-center" : ""} ${isActive ? "bg-brand/15 text-brand" : "text-mute hover:bg-soft hover:text-ink"}`}>
+      <Icon size={19} className="shrink-0" />{!studio && label}
+    </NavLink>
+  );
+  const accountItems = (
+    <>
+      {user && <div className="mb-1 truncate border-b border-line px-3 pb-2 pt-1 text-sm font-bold text-ink">{user.username}</div>}
+      <Link className="menu-item" to="/settings"><Settings size={16} />הגדרות</Link>
+      {user?.role === "admin" && <Link className="menu-item" to="/admin"><ShieldCheck size={16} />ממשק ניהול</Link>}
+      <button className="menu-item" onClick={toggle}>{isDark ? <Sun size={16} /> : <Moon size={16} />}{isDark ? "מצב בהיר" : "מצב כהה"}</button>
+      {user ? <button className="menu-item !text-danger" onClick={() => void signOut()}><LogOut size={16} />התנתקות</button> : <Link className="menu-item" to="/login"><LogIn size={16} />התחברות או הרשמה</Link>}
+    </>
+  );
+  const avatar = (
+    <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand text-sm font-bold text-onbrand">
+      {user?.avatarUrl ? <img src={user.avatarUrl} alt="" className="size-full object-cover" /> : user ? user.username.slice(0, 1) : <Settings size={16} />}
+    </span>
+  );
+
   return (
-    <div className="site-shell relative min-h-screen">
-      <div className="fixed-background-layer" aria-hidden="true" />
-      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
-        <div className="ambient-orb orb-blue absolute -right-24 -top-20 size-[28rem] rounded-full" />
-        <div className="ambient-orb orb-violet absolute left-[18%] top-[28%] size-72 rounded-full" />
-        <div className="ambient-orb orb-gold absolute -left-24 bottom-[8%] size-[26rem] rounded-full" />
-        <div className="ambient-orb orb-pink absolute right-[18%] bottom-[18%] size-52 rounded-full" />
-        <div className="ambient-dot dot-one absolute right-[28%] top-[18%] size-5 rounded-full" />
-        <div className="ambient-dot dot-two absolute left-[12%] top-[52%] size-3 rounded-full" />
-        <div className="ambient-dot dot-three absolute right-[8%] bottom-[12%] size-4 rounded-full" />
+    <div className="flex min-h-dvh">
+      <aside className={`sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-e border-line bg-surface p-3 lg:flex ${studio ? "w-[68px]" : "w-60"}`}>
+        <Link to="/" className={`mb-4 flex items-center gap-2 px-1 py-1 ${studio ? "justify-center" : ""}`} aria-label="VoiceMaster, דף הבית">
+          <img src="/voicemaster-logo.png" alt="" className="h-9 w-11 object-contain" />
+          {!studio && <span className="font-display text-xl text-ink" dir="ltr">VoiceMaster</span>}
+        </Link>
+        <button onClick={() => setAgentOpen((o) => !o)} aria-pressed={agentOpen} title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי"
+          className={`mb-4 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold ${studio ? "justify-center" : ""} ${agentOpen ? "bg-soft text-ink" : "bg-brand text-onbrand hover:bg-brand/90"}`}>
+          <Bot size={19} className="shrink-0" />{!studio && "הסוכן האישי"}
+        </button>
+        <nav className="space-y-1" aria-label="כלי העבודה">{WORK.map(navItem)}</nav>
+        <nav className="mt-4 space-y-1 border-t border-line pt-4" aria-label="מידע">{MORE.map(navItem)}</nav>
+        <div className="flex-1" />
+        <Menu up button={(p) => (
+          <button {...p} className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-start hover:bg-soft ${studio ? "justify-center" : ""}`} aria-label="חשבון והגדרות">
+            {avatar}{!studio && <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{user?.username ?? "חשבון והגדרות"}</span>}
+          </button>
+        )}>{accountItems}</Menu>
+      </aside>
+
+      <div className={`flex min-w-0 flex-1 flex-col ${studio ? "h-dvh" : ""}`}>
+        <header className="sticky top-0 z-40 flex items-center gap-1 border-b border-line bg-surface px-3 py-2 lg:hidden">
+          <Link to="/" className="flex min-w-0 flex-1 items-center gap-2"><img src="/voicemaster-logo.png" alt="" className="h-8 w-10 object-contain" /><span className="truncate font-display text-lg text-ink" dir="ltr">VoiceMaster</span></Link>
+          <button className="btn btn-primary !min-h-9 !px-3" onClick={() => setAgentOpen(true)}><Bot size={17} />הסוכן</button>
+          <Menu align="end" button={(p) => <button {...p} className="btn-icon" aria-label="תפריט"><MenuIcon size={20} /></button>}>
+            {accountItems}
+            <div className="my-1 border-t border-line" />
+            <Link className="menu-item" to="/"><Home size={16} />דף הבית</Link>
+            {MORE.map(({ to, label, icon: Icon }) => <Link key={to} className="menu-item" to={to}><Icon size={16} />{label}</Link>)}
+          </Menu>
+        </header>
+        {unavailable && (
+          <div className="flex items-center gap-2.5 border-b border-line bg-soft px-4 py-2 text-sm text-ink" role="status">
+            <CloudOff size={16} className="shrink-0 text-mute" />
+            <span>שרת החשבונות אינו זמין כרגע. אפשר ליצור ולערוך כרגיל, והכול נשמר בדפדפן הזה.</span>
+          </div>
+        )}
+        <main className={studio ? "flex min-h-0 flex-1 flex-col pb-[60px] lg:pb-0" : "page mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:pb-12 lg:pt-9"}>
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center py-24"><Loader2 className="animate-spin text-brand" /></div>}><Outlet /></Suspense>
+        </main>
       </div>
 
-      <header className="site-header sticky top-0 z-40 border-b border-white/10 bg-bg/45 shadow-sm backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <NavLink to="/" className="flex items-center gap-2.5 sm:gap-3">
-            <img src="/voicemaster-logo.png" alt="VoiceMaster" className="h-12 w-[60px] object-contain drop-shadow-lg sm:h-14 sm:w-[70px]" />
-            <div>
-              <h1 className="font-display text-xl font-black leading-none tracking-tight text-ink sm:text-2xl">
-                Voice<span className="text-brand">Master</span>
-              </h1>
-              <p className="mt-0.5 text-[9px] font-bold uppercase tracking-widest text-mute sm:text-[10px]">
-                AI Smart Narration Hub
-              </p>
-            </div>
-          </NavLink>
-
-          <nav className="hidden items-center gap-1 lg:flex">
-            {NAV_LINKS.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                className={({ isActive }) =>
-                  `rounded-xl px-3.5 py-2 text-sm font-bold transition-colors ${
-                    isActive ? "bg-brand text-onbrand" : "text-mute hover:bg-soft hover:text-ink"
-                  }`
-                }
-              >
-                {link.label}
-              </NavLink>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            {user ? (
-              <div className="relative" ref={profileRef}>
-                <button
-                  onClick={() => setProfileOpen((open) => !open)}
-                  className="flex size-10 items-center justify-center overflow-hidden rounded-full border border-line bg-bg/60 text-sm font-black text-onbrand"
-                  aria-label="תפריט פרופיל"
-                  title={user.username}
-                >
-                  {user.avatarUrl ? (
-                    <img src={user.avatarUrl} alt="" className="size-full object-cover" />
-                  ) : (
-                    <span className="flex size-full items-center justify-center bg-brand">{user.username.slice(0, 1).toUpperCase()}</span>
-                  )}
-                </button>
-                {profileOpen && (
-                  <div className="card absolute left-0 top-[calc(100%+10px)] z-50 w-52 rounded-2xl p-2 shadow-2xl">
-                    <div className="border-b border-line px-3 py-2">
-                      <p className="truncate text-sm font-black text-ink">{user.username}</p>
-                    </div>
-                    <NavLink to="/settings" onClick={() => setProfileOpen(false)} className="mt-1 block rounded-xl px-3 py-2.5 text-sm font-bold text-ink hover:bg-soft">
-                      הגדרות
-                    </NavLink>
-                    {user.role === "admin" && (
-                      <NavLink to="/admin" onClick={() => setProfileOpen(false)} className="block rounded-xl px-3 py-2.5 text-sm font-bold text-ink hover:bg-soft">
-                        <ShieldCheck size={15} className="me-2 inline" />ממשק ניהול
-                      </NavLink>
-                    )}
-                    <button
-                      onClick={async () => { await logout(); setProfileOpen(false); }}
-                      className="w-full rounded-xl px-3 py-2.5 text-right text-sm font-bold text-danger hover:bg-soft"
-                    >
-                      התנתקות
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <NavLink to="/login" className="btn btn-outline !px-3 text-xs">הרשמה / התחברות</NavLink>
-            )}
-            <NavLink to="/settings" className="btn btn-outline !size-10 !p-0" aria-label="הגדרות" title="הגדרות"><Settings size={18}/></NavLink>
-            <button
-              onClick={() => setMobileOpen((o) => !o)}
-              className="btn btn-outline !px-2.5 lg:hidden"
-              aria-label="תפריט"
-            >
-              {mobileOpen ? <X size={18} /> : <Menu size={18} />}
-            </button>
-          </div>
+      {/* הפאנל נשאר טעון גם כשהוא סגור, כדי שמשימה שרצה תמשיך לעבוד על נתונים עדכניים. */}
+      {(agentOpen || agentUsed) && (
+        <div className={`${agentOpen ? "" : "hidden"} fixed inset-0 z-50 lg:sticky lg:inset-auto lg:top-0 lg:z-30 lg:h-dvh lg:w-[360px] lg:shrink-0 lg:border-s lg:border-line`}>
+          <AgentPanel open={agentOpen} onClose={() => setAgentOpen(false)} />
         </div>
+      )}
 
-        {mobileOpen && (
-          <nav className="flex flex-col gap-1 border-t border-line px-4 py-3 lg:hidden">
-            {NAV_LINKS.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `rounded-xl px-3.5 py-2.5 text-sm font-bold transition-colors ${
-                    isActive ? "bg-brand text-onbrand" : "text-mute hover:bg-soft hover:text-ink"
-                  }`
-                }
-              >
-                {link.label}
-              </NavLink>
-            ))}
-          </nav>
-        )}
-      </header>
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
-        <Outlet />
-      </main>
-
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid h-[60px] grid-cols-5 border-t border-line bg-surface lg:hidden" aria-label="כלי העבודה">
+        {WORK.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} className={({ isActive }) => `flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? "text-brand" : "text-mute"}`}><Icon size={20} />{label}</NavLink>
+        ))}
+      </nav>
     </div>
   );
 }

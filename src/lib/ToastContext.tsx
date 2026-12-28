@@ -28,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className={`card fixed bottom-6 left-4 right-4 z-[60] flex max-w-md items-center gap-3 px-4 py-3 transition-all duration-300 sm:right-auto sm:left-6 ${
+        className={`card fixed bottom-20 left-4 right-4 z-[60] flex max-w-md items-center gap-3 px-4 py-3 transition-all duration-300 sm:right-auto sm:left-6 lg:bottom-6 ${
           toast.visible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
         }`}
       >

@@ -1,36 +1,101 @@
-import { useEffect, useState } from "react";
-import { Check,Copy,KeyRound,Palette,Settings as SettingsIcon,Sparkles,Trash2,Moon,Sun } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Copy, KeyRound, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { useDarkMode } from "../hooks/useDarkMode";
-import { useAppStore } from "../lib/AppStore"; import { useToast } from "../lib/ToastContext"; import { useAuth } from "../lib/AuthContext";
-function classifyGoogleModels(rawModels:any[]){
- const normalized=rawModels.map((m:any)=>({
-  name:String(m.name||"").replace(/^models\//,""),
-  displayName:String(m.displayName||m.name||""),
-  methods:Array.isArray(m.supportedGenerationMethods)?m.supportedGenerationMethods:[]
- })).filter((m:any)=>m.name);
- const isGoogleModel=(m:any)=>/^(gemini-|gemma-)/i.test(m.name);
- const isTts=(m:any)=>/tts|text.?to.?speech|speech.?generation/i.test(m.name+" "+m.displayName);
- const isNonText=(m:any)=>/nano.?banana|imagen|image|embedding|embed|veo|lyria|music|robot|computer.?use|antigravity|aqa/i.test(m.name+" "+m.displayName);
- return {
-  tts:normalized.filter((m:any)=>isGoogleModel(m)&&isTts(m)),
-  text:normalized.filter((m:any)=>isGoogleModel(m)&&!isTts(m)&&!isNonText(m)&&m.methods.includes("generateContent"))
- };
-}
-function maskKey(key:string){return key.length<=10?key:`${key.slice(0,6)}...${key.slice(-4)}`;}
-export default function Settings(){
- const{currentApiKey,savedApiKeys,addKey,removeKey,selectKey,accent,setAccent,compact,setCompact}=useAppStore(); const {isDark,toggle}=useDarkMode(); const{user,uploadAvatar,logout}=useAuth(); const[avatarBusy,setAvatarBusy]=useState(false); const showToast=useToast(); const[input,setInput]=useState("");
- const [textModels,setTextModels]=useState<Array<{name:string;displayName:string}>>([]); const [ttsModels,setTtsModels]=useState<Array<{name:string;displayName:string}>>([]); const [modelsLoading,setModelsLoading]=useState(false); const [modelsError,setModelsError]=useState(""); const [textModel,setTextModel]=useState(()=>localStorage.getItem("voicemaster_text_model")||"gemini-3.5-flash-lite"); const [ttsModel,setTtsModel]=useState(()=>localStorage.getItem("voicemaster_tts_model")||"gemini-3.1-flash-tts-preview");
- useEffect(()=>{if(!currentApiKey){setTextModels([]);setTtsModels([]);return;} let cancelled=false; setModelsLoading(true); setModelsError(""); (async()=>{try{const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(currentApiKey)}`);const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"לא ניתן לטעון את רשימת המודלים");const {text,tts}=classifyGoogleModels(Array.isArray(data.models)?data.models:[]);if(!cancelled){setTextModels(text);setTtsModels(tts);if(!text.some((m:any)=>m.name===textModel)&&text.length===0)setModelsError("Google לא החזירה כרגע מודלי שפה זמינים.");}}catch(e){if(!cancelled)setModelsError(e instanceof Error?e.message:"שגיאה בטעינת המודלים");}finally{if(!cancelled)setModelsLoading(false);}})();return()=>{cancelled=true;};},[currentApiKey]);
- const handleAdd=()=>{if(!input.trim())return;addKey(input);setInput("");showToast("מפתח ה-API נשמר","success");};
- const handleCopy=async(key:string)=>{try{await navigator.clipboard.writeText(key);showToast("מפתח ה-API הועתק","success");}catch{showToast("לא ניתן להעתיק את המפתח");}};
- return <section className="mx-auto max-w-4xl"><div className="mb-7 flex items-start gap-4"><div className="rounded-2xl bg-brand/10 p-3 text-brand"><SettingsIcon size={26}/></div><div><p className="mb-1 text-xs font-bold uppercase tracking-[.18em] text-brand">התאמה אישית</p><h2 className="font-display text-3xl font-black tracking-tight text-ink sm:text-4xl">הגדרות האתר</h2><p className="mt-2 max-w-xl text-sm leading-6 text-mute">נהלו את מפתחות Gemini והתאימו את חוויית השימוש באתר.</p></div></div>
- <div className="grid gap-5 sm:grid-cols-2">
- <div className="card rounded-[2rem] p-5 sm:p-7"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-brand/10 p-2 text-brand">{isDark?<Sun size={19}/>:<Moon size={19}/>}</div><h3 className="font-display text-lg font-black text-ink">מראה האתר</h3></div><button onClick={toggle} className="btn btn-outline w-full justify-center">{isDark?"מעבר למצב בהיר":"מעבר למצב כהה"}</button></div>
- {user&&<div className="card rounded-[2rem] p-5 sm:col-span-2 sm:p-7"><div className="flex flex-wrap items-center gap-4"><div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand text-2xl font-black text-onbrand">{user.avatarUrl?<img src={user.avatarUrl} alt="תמונת פרופיל" className="size-full object-cover"/>:<span>{user.username.slice(0,1).toUpperCase()}</span>}</div><div className="min-w-0 flex-1"><h3 className="font-display text-lg font-black text-ink">{user.username}</h3><p className="text-xs text-mute">תמונת הפרופיל נשמרת כתמונה במסד הנתונים.</p><label className="btn btn-outline mt-3 inline-flex cursor-pointer">{avatarBusy?"מעלה...":"החלפת תמונת פרופיל"}<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={avatarBusy} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setAvatarBusy(true);try{await uploadAvatar(file);showToast("תמונת הפרופיל עודכנה","success");}catch(err){showToast(err instanceof Error?err.message:"לא ניתן לעדכן תמונה");}finally{setAvatarBusy(false);}}}/></label></div><button onClick={async()=>{await logout();showToast("התנתקת");}} className="btn btn-outline !text-danger">התנתקות</button></div></div>}
- <div className="card rounded-[2rem] p-5 sm:col-span-2 sm:p-7"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-brand/10 p-2 text-brand"><KeyRound size={19}/></div><div><h3 className="font-display text-lg font-black text-ink">מפתחות Gemini API</h3><p className="text-xs text-mute">שמירה מקומית בדפדפן בלבד</p></div></div><p className="mb-4 text-sm leading-6 text-mute">הוסיפו מפתח, בחרו מפתח פעיל והחליפו ביניהם בכל עת.</p><div className="flex flex-col gap-2 sm:flex-row"><input type="password" value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&handleAdd()} className="field flex-1" placeholder="הדביקו כאן מפתח Gemini"/><button onClick={handleAdd} className="btn btn-primary sm:px-6">הוסף מפתח</button></div><div className="mt-5 flex flex-col gap-2">{savedApiKeys.length===0?<p className="rounded-xl bg-soft/60 px-4 py-3 text-xs text-mute">אין מפתחות שמורים עדיין</p>:savedApiKeys.map(key=><div key={key} className="flex items-center gap-2 rounded-xl border border-line bg-bg/60 px-3 py-2.5"><button onClick={()=>selectKey(key)} className={`flex-1 truncate text-right text-xs font-bold ${key===currentApiKey?"text-brand":"text-mute"}`}>{key===currentApiKey&&<Check size={13} className="ms-1 inline"/>}{maskKey(key)}</button><button onClick={()=>handleCopy(key)} className="rounded-lg p-1.5 text-mute hover:text-brand"><Copy size={14}/></button><button onClick={()=>removeKey(key)} className="rounded-lg p-1.5 text-mute hover:text-danger"><Trash2 size={14}/></button></div>)}</div></div>
+import { useAppStore } from "../lib/AppStore";
+import { useToast } from "../lib/ToastContext";
+import { useAuth } from "../lib/AuthContext";
+import { errorMessage } from "../lib/useAiAction";
+import { getSelectedTextModel, getSelectedTtsModel, listModels, MODEL_AUDIO, MODEL_TEXT } from "../lib/gemini";
+import { PageHeader } from "../components/ui";
 
- <div className="card rounded-[2rem] p-5 sm:col-span-2 sm:p-7"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-brand/10 p-2 text-brand"><Sparkles size={19}/></div><div><h3 className="font-display text-lg font-black text-ink">בחירת מודלי Google</h3><p className="text-xs text-mute">הרשימה נטענת ישירות מ־Google לפי מפתח ה־API הפעיל.</p></div><button type="button" onClick={()=>{setTextModels([]);setTtsModels([]);setModelsError("");setModelsLoading(true);const key=currentApiKey;if(!key){setModelsError("יש להוסיף מפתח API תחילה.");setModelsLoading(false);return;}fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(key)}`).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d?.error?.message||"טעינה נכשלה");const {text,tts}=classifyGoogleModels(d.models||[]);setTtsModels(tts);setTextModels(text);}).catch(e=>setModelsError(e.message)).finally(()=>setModelsLoading(false));}} className="btn btn-outline ms-auto text-xs">רענון רשימה</button></div><div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-bold text-ink">מודל שפה לכתיבה ועריכה<select className="field mt-2 w-full" value={textModel} onChange={e=>{setTextModel(e.target.value);localStorage.setItem("voicemaster_text_model",e.target.value);}} disabled={!textModels.length}><option value={textModel}>{textModels.some(m=>m.name===textModel)?textModels.find(m=>m.name===textModel)?.displayName:textModel+" (ברירת מחדל)"}</option>{textModels.filter(m=>m.name!==textModel).map(m=><option key={m.name} value={m.name}>{m.displayName} · {m.name}</option>)}</select></label><label className="block text-sm font-bold text-ink">מודל TTS ליצירת קריינות<select className="field mt-2 w-full" value={ttsModel} onChange={e=>{setTtsModel(e.target.value);localStorage.setItem("voicemaster_tts_model",e.target.value);}} disabled={!ttsModels.length}><option value={ttsModel}>{ttsModels.some(m=>m.name===ttsModel)?ttsModels.find(m=>m.name===ttsModel)?.displayName:ttsModel+" (ברירת מחדל)"}</option>{ttsModels.filter(m=>m.name!==ttsModel).map(m=><option key={m.name} value={m.name}>{m.displayName} · {m.name}</option>)}</select></label></div><p className="mt-3 text-xs text-mute">{modelsLoading?"טוען מודלים זמינים מ־Google…":`נמצאו ${textModels.length} מודלי שפה ו־${ttsModels.length} מודלי TTS.`}</p>{modelsError&&<p className="mt-2 text-xs text-danger">{modelsError}</p>}<p className="mt-1 text-[11px] text-mute">הבחירה נשמרת בדפדפן. מודלים חדשים יופיעו לאחר רענון הרשימה, אם Google חושפת אותם למפתח שלך.</p></div>
- <div className="card rounded-[2rem] p-5 sm:p-7"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-brand/10 p-2 text-brand"><Palette size={19}/></div><h3 className="font-display text-lg font-black text-ink">צבע הדגשה</h3></div><p className="mb-4 text-xs text-mute">בחרו את האופי הצבעוני של הממשק.</p><div className="flex gap-2">{[{name:"blue",label:"כחול",className:"bg-brand"},{name:"violet",label:"סגול",className:"bg-violet-500"},{name:"sun",label:"זהב",className:"bg-sun"}].map(item=><button key={item.name} onClick={()=>setAccent(item.name)} className={`flex flex-1 items-center justify-center gap-2 rounded-xl border px-2 py-2 text-xs font-bold ${accent===item.name?"border-brand bg-brand/10":"border-line"}`}><span className={`size-3 rounded-full ${item.className}`}/>{item.label}</button>)}</div></div>
- <div className="card rounded-[2rem] p-5 sm:p-7"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-brand/10 p-2 text-brand"><Sparkles size={19}/></div><h3 className="font-display text-lg font-black text-ink">תצוגה</h3></div><label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-bold text-ink"><span>מרווחים קומפקטיים</span><input type="checkbox" checked={compact} onChange={e=>setCompact(e.target.checked)} className="size-4 accent-brand"/></label></div>
- </div></section>;
+type Model = { name: string; displayName: string };
+function classify(raw: any[]): { text: Model[]; tts: Model[] } {
+  const models = raw.map((m) => ({ name: String(m.name || "").replace(/^models\//, ""), displayName: String(m.displayName || m.name || ""), methods: Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [] }))
+    .filter((m) => /^(gemini-|gemma-)/i.test(m.name));
+  const id = (m: Model) => `${m.name} ${m.displayName}`;
+  const isTts = (m: Model) => /tts|text.?to.?speech|speech.?generation/i.test(id(m));
+  const notText = (m: Model) => /nano.?banana|imagen|image|embedding|embed|veo|lyria|music|robot|computer.?use|antigravity|aqa|transcribe|live|audio/i.test(id(m));
+  return { tts: models.filter(isTts), text: models.filter((m) => !isTts(m) && !notText(m) && m.methods.includes("generateContent")) };
+}
+const mask = (key: string) => (key.length <= 10 ? "••••••" : `${key.slice(0, 6)}…${key.slice(-4)}`);
+const ACCENTS = [{ name: "blue", label: "כחול", color: "#5b61e8" }, { name: "violet", label: "סגול", color: "#8b5cf6" }, { name: "sun", label: "זהב", color: "#e0a020" }];
+
+export default function Settings() {
+  const store = useAppStore(), { isDark, toggle } = useDarkMode(), { user, uploadAvatar } = useAuth(), toast = useToast();
+  const [input, setInput] = useState(""), [avatarBusy, setAvatarBusy] = useState(false);
+  const [models, setModels] = useState<{ text: Model[]; tts: Model[] }>({ text: [], tts: [] }), [loading, setLoading] = useState(false), [error, setError] = useState("");
+  const [textModel, setTextModel] = useState(getSelectedTextModel), [ttsModel, setTtsModel] = useState(getSelectedTtsModel);
+  const { apiOpts, savedApiKeys, currentApiKey } = store;
+
+  const load = useCallback(async () => {
+    if (!apiOpts.currentApiKey) { setModels({ text: [], tts: [] }); return; }
+    setLoading(true); setError("");
+    try { setModels(classify(await listModels(apiOpts))); } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
+  }, [apiOpts]);
+  useEffect(() => { void load(); }, [load]);
+
+  const add = () => { if (!input.trim()) return; store.addKey(input); setInput(""); toast("המפתח נשמר", "success"); };
+  const copy = async (key: string) => { try { await navigator.clipboard.writeText(key); toast("המפתח הועתק", "success"); } catch { toast("לא ניתן להעתיק"); } };
+  const picker = (id: string, label: string, hint: string, list: Model[], value: string, fallback: string, onChange: (value: string) => void) => (
+    <div>
+      <label className="label" htmlFor={id}>{label}</label>
+      <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+        {[...new Map([...list.map((m) => [m.name, m.displayName] as const), ...(list.some((m) => m.name === value) ? [] : [[value, value] as const]), ...(list.some((m) => m.name === fallback) || value === fallback ? [] : [[fallback, fallback] as const])])]
+          .map(([name, title]) => <option key={name} value={name}>{title === name ? name : `${title} · ${name}`}{name === fallback ? " (מומלץ)" : ""}</option>)}
+      </select>
+      <p className="mt-1.5 text-xs leading-5 text-mute">{hint}</p>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title="הגדרות" />
+      <div className="space-y-5">
+        <section className="card" aria-labelledby="keys">
+          <h2 id="keys" className="font-bold text-ink">מפתחות Gemini</h2>
+          <p className="mt-1 text-sm leading-6 text-mute">נשמרים בדפדפן הזה ונשלחים רק ל-Google. כשמפתח מגיע למגבלה, המערכת עוברת לבא. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="font-bold text-brand underline">יצירת מפתח</a></p>
+          <div className="mt-4 flex gap-2"><input type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="field" dir="ltr" placeholder="AIza…" aria-label="מפתח Gemini חדש" /><button onClick={add} className="btn btn-primary shrink-0"><KeyRound size={16} />הוספה</button></div>
+          {savedApiKeys.length > 0 && <ul className="mt-3 divide-y divide-line rounded-lg border border-line">{savedApiKeys.map((key) => (
+            <li key={key} className="flex items-center gap-1 px-3 py-1.5">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-1.5"><input type="radio" name="key" checked={key === currentApiKey} onChange={() => store.selectKey(key)} className="accent-brand" /><span dir="ltr" className="truncate font-mono text-sm text-ink">{mask(key)}</span>{key === currentApiKey && <span className="text-xs font-bold text-brand">פעיל</span>}</label>
+              <button onClick={() => void copy(key)} className="btn-icon" title="העתקה" aria-label="העתקת המפתח"><Copy size={15} /></button>
+              <button onClick={() => { if (window.confirm("להסיר את המפתח מהדפדפן?")) store.removeKey(key); }} className="btn-icon hover:!text-danger" title="הסרה" aria-label="הסרת המפתח"><Trash2 size={15} /></button>
+            </li>))}</ul>}
+        </section>
+        <section className="card" aria-labelledby="models">
+          <div className="mb-4 flex items-center justify-between gap-3"><h2 id="models" className="font-bold text-ink">מודלים</h2><button onClick={() => void load()} disabled={loading || !currentApiKey} className="btn-icon" title="רענון הרשימה" aria-label="רענון הרשימה">{loading ? <Loader2 size={17} className="animate-spin" /> : <RefreshCw size={17} />}</button></div>
+          <div className="grid gap-5 sm:grid-cols-2">
+            {picker("text-model", "מודל שפה", "משמש לכתיבה, לעריכה ולסוכן האישי. הסוכן צריך מודל שתומך בהפעלת כלים, כמו מודלי Gemini.", models.text, textModel, MODEL_TEXT, (v) => { setTextModel(v); localStorage.setItem("voicemaster_text_model", v); })}
+            {picker("tts-model", "מודל קריינות", "מודלי 3.8 הם העדכניים והיציבים ביותר. אם המודל חסום למפתח שלכם, המערכת תעבור לחלופה ותודיע.", models.tts, ttsModel, MODEL_AUDIO, (v) => { setTtsModel(v); localStorage.setItem("voicemaster_tts_model", v); })}
+          </div>
+          {!currentApiKey && <p className="mt-3 text-sm text-mute">הרשימה המלאה נטענת מ-Google אחרי הוספת מפתח.</p>}
+          {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+        </section>
+        <section className="card" aria-labelledby="look">
+          <h2 id="look" className="mb-4 font-bold text-ink">מראה</h2>
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+            <div className="segmented" role="group" aria-label="מצב תצוגה"><button aria-pressed={isDark} onClick={() => !isDark && toggle()}>כהה</button><button aria-pressed={!isDark} onClick={() => isDark && toggle()}>בהיר</button></div>
+            <div className="segmented" role="group" aria-label="צבע הדגשה">{ACCENTS.map((a) => <button key={a.name} aria-pressed={store.accent === a.name} onClick={() => store.setAccent(a.name)} className="flex items-center gap-1.5"><span className="size-3 rounded-full" style={{ background: a.color }} />{a.label}</button>)}</div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-ink"><input type="checkbox" checked={store.compact} onChange={(e) => store.setCompact(e.target.checked)} className="size-4 accent-brand" />מרווחים קומפקטיים</label>
+          </div>
+        </section>
+        <section className="card" aria-labelledby="account">
+          <h2 id="account" className="mb-3 font-bold text-ink">חשבון</h2>
+          {user ? (
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand text-xl font-bold text-onbrand">{user.avatarUrl ? <img src={user.avatarUrl} alt="תמונת הפרופיל" className="size-full object-cover" /> : user.username.slice(0, 1)}</span>
+              <b className="min-w-0 flex-1 truncate text-ink">{user.username}</b>
+              <label className={`btn btn-outline cursor-pointer ${avatarBusy ? "opacity-50" : ""}`}>{avatarBusy ? "מעלה" : "החלפת תמונה"}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={avatarBusy} onChange={async (e) => {
+                const file = e.target.files?.[0]; e.target.value = "";
+                if (!file) return;
+                setAvatarBusy(true);
+                try { await uploadAvatar(file); toast("התמונה עודכנה", "success"); } catch (err) { toast(err instanceof Error ? err.message : "לא ניתן לעדכן תמונה"); } finally { setAvatarBusy(false); }
+              }} /></label>
+            </div>
+          ) : <p className="text-sm leading-6 text-mute">אינכם מחוברים. <Link to="/login" state={{ from: "/settings" }} className="font-bold text-brand underline">התחברות או הרשמה</Link></p>}
+        </section>
+      </div>
+    </div>
+  );
 }

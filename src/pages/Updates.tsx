@@ -1,162 +1,92 @@
-import { useEffect, useState } from "react";
-import { Bell, MessageCircle, Reply, Send, Bold, Italic, Underline, List, Quote, Code, Link as LinkIcon } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { Bell, ChevronDown, Loader2, MessageCircle, Pencil, Reply, Send, Trash2 } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
+import { useToast } from "../lib/ToastContext";
+import { formatText } from "../lib/richText";
+import RichEditor from "../components/RichEditor";
+import { Empty, PageHeader } from "../components/ui";
 
 type Comment = { id: string; userId: string; username: string; body: string; createdAt: string; replyTo?: string };
 type Topic = { id: string; title: string; body: string; createdAt: string; updatedAt: string; authorId: string; authorName: string; comments: Comment[] };
+const formatDate = (value: string) => new Date(value).toLocaleString("he-IL", { dateStyle: "medium", timeStyle: "short" });
 
-function formatText(text: string) {
-  const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  return escaped
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/__(.+?)__/g, "<u>$1</u>")
-    .replace(/\*(.+?)\*/g, "<em>$1</em>")
-    .replace(/\`(.+?)\`/g, "<code>$1</code>")
-    .replace(/^&gt; (.*)$/gm, "<blockquote>$1</blockquote>")
-    .replace(/\n/g, "<br />");
-}
-
-function Editor({ value, setValue, placeholder }: { value: string; setValue: (value: string) => void; placeholder: string }) {
-  const wrap = (before: string, after: string) => {
-    const element = document.querySelector('textarea[data-editor="updates"]') as HTMLTextAreaElement | null;
-    if (!element) return;
-    const start = element.selectionStart;
-    const end = element.selectionEnd;
-    setValue(value.slice(0, start) + before + value.slice(start, end) + after + value.slice(end));
-    setTimeout(() => {
-      element.focus();
-      element.setSelectionRange(start + before.length, end + before.length);
-    }, 0);
-  };
-
-  return (
-    <div className="overflow-hidden rounded-2xl border border-line bg-bg/60">
-      <div className="flex flex-wrap gap-1 border-b border-line bg-soft/50 p-2">
-        <button type="button" onClick={() => wrap("**", "**")} className="rounded-lg p-2 text-mute hover:bg-soft" title="מודגש"><Bold size={16} /></button>
-        <button type="button" onClick={() => wrap("*", "*")} className="rounded-lg p-2 text-mute hover:bg-soft" title="נטוי"><Italic size={16} /></button>
-        <button type="button" onClick={() => wrap("__", "__")} className="rounded-lg p-2 text-mute hover:bg-soft" title="קו תחתון"><Underline size={16} /></button>
-        <button type="button" onClick={() => wrap("`", "`")} className="rounded-lg p-2 text-mute hover:bg-soft" title="קוד"><Code size={16} /></button>
-        <button type="button" onClick={() => wrap("> ", "")} className="rounded-lg p-2 text-mute hover:bg-soft" title="ציטוט"><Quote size={16} /></button>
-        <button type="button" onClick={() => wrap("- ", "")} className="rounded-lg p-2 text-mute hover:bg-soft" title="רשימה"><List size={16} /></button>
-        <button type="button" onClick={() => wrap("[טקסט](", ")")} className="rounded-lg p-2 text-mute hover:bg-soft" title="קישור"><LinkIcon size={16} /></button>
-      </div>
-      <textarea data-editor="updates" value={value} onChange={(event) => setValue(event.target.value)} placeholder={placeholder} className="min-h-32 w-full resize-y bg-transparent p-4 text-sm leading-7 text-ink outline-none" />
-    </div>
-  );
-}
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleString("he-IL", { dateStyle: "medium", timeStyle: "short" });
+async function request(method: "GET" | "PATCH" | "DELETE", body?: unknown) {
+  const response = await fetch("/api/updates", { method, credentials: "same-origin", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "הפעולה לא הושלמה");
+  return data;
 }
 
 export default function Updates() {
-  const { user } = useAuth();
-  const [topics, setTopics] = useState<Topic[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
-  const [replyTo, setReplyTo] = useState<string | undefined>();
-  const [comment, setComment] = useState("");
-  const [sending, setSending] = useState(false); const [editingTopic,setEditingTopic]=useState<string|null>(null); const [editTitle,setEditTitle]=useState(""); const [editBody,setEditBody]=useState("");
+  const { user } = useAuth(), toast = useToast(), admin = user?.role === "admin";
+  const [topics, setTopics] = useState<Topic[] | null>(null), [failed, setFailed] = useState(""), [open, setOpen] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<string>(), [comment, setComment] = useState(""), [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; title: string; body: string } | null>(null);
 
-  const load = async () => {
-    const response = await fetch("/api/updates");
-    const data = await response.json();
-    if (response.ok) setTopics(data.topics || []);
+  const load = useCallback(async () => {
+    try { setTopics((await request("GET")).topics || []); setFailed(""); }
+    catch (error) { setFailed(error instanceof Error ? error.message : "לא ניתן לטעון את העדכונים"); setTopics((t) => t ?? []); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const act = async (task: () => Promise<unknown>) => {
+    setBusy(true);
+    try { await task(); await load(); return true; } catch (error) { toast(error instanceof Error ? error.message : "שגיאה"); return false; } finally { setBusy(false); }
   };
-
-  useEffect(() => { void load(); }, []);
-
-  const send = async (topicId: string) => {
-    if (!user) {
-      window.location.href = "/login";
-      return;
-    }
-    if (!comment.trim()) return;
-    setSending(true);
-    try {
-      const response = await fetch("/api/updates", {
-        method: "PATCH",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topicId, body: comment, replyTo }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "לא ניתן לשלוח תגובה");
-      setComment("");
-      setReplyTo(undefined);
-      await load();
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : "שגיאה");
-    } finally {
-      setSending(false);
-    }
-  };
+  const toggle = (id: string) => { setOpen(open === id ? null : id); setReplyTo(undefined); setComment(""); setEditing(null); };
 
   return (
-    <section className="mx-auto max-w-4xl">
-      <div className="mb-7 flex items-start gap-4">
-        <div className="rounded-2xl bg-brand/10 p-3 text-brand"><Bell size={26} /></div>
-        <div>
-          <p className="mb-1 text-xs font-bold uppercase tracking-[.18em] text-brand">מה חדש</p>
-          <h1 className="font-display text-3xl font-black text-ink sm:text-4xl">עדכונים</h1>
-          <p className="mt-2 text-sm text-mute">חידושים באתר, תגובות ודיונים סביב העדכונים.</p>
-        </div>
-      </div>
-
-      {topics.length === 0 ? (
-        <div className="card rounded-[2rem] p-10 text-center text-mute">עדיין לא פורסמו עדכונים.</div>
-      ) : (
-        <div className="space-y-5">
-          {topics.map((topic) => (
-            <article key={topic.id} className="card overflow-hidden rounded-[2rem]">
-              {user?.role === "admin" && <div className="flex flex-wrap gap-2 border-b border-line px-5 pt-5 sm:px-7"><button type="button" className="btn btn-outline" onClick={() => { setOpen(topic.id); setEditingTopic(topic.id); setEditTitle(topic.title); setEditBody(topic.body); }}>עריכת נושא</button><button type="button" className="btn btn-outline text-red-600" onClick={async () => { if (!window.confirm("למחוק את הנושא וכל התגובות שבו?")) return; const r = await fetch("/api/updates", { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topicId: topic.id, action: "delete" }) }); const d = await r.json().catch(() => ({})); if (!r.ok) { window.alert(d.error || "לא ניתן למחוק את הנושא"); return; } if (open === topic.id) setOpen(null); await load(); }}>מחיקת נושא</button></div>}
-              <button className="w-full p-5 text-right sm:p-7" onClick={() => setOpen(open === topic.id ? null : topic.id)}>
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2"><h2 className="font-display text-xl font-black text-ink">{topic.title}</h2>{user?.role==="admin"&&<span className="text-xs text-brand">ניהול</span>}</div>
-                    <p className="mt-1 text-xs text-mute">מאת {topic.authorName} · {formatDate(topic.createdAt)}</p>
-                  </div>
-                  <MessageCircle className="shrink-0 text-brand" />
-                </div>
-                {open === topic.id && editingTopic !== topic.id && <div className="mt-5 border-t border-line pt-5 text-sm leading-7 text-ink" dangerouslySetInnerHTML={{ __html: formatText(topic.body) }}/>}
-              </button>
-              {open === topic.id && editingTopic === topic.id && user?.role === "admin" && <div className="space-y-3 border-t border-line p-5 sm:p-7"><input aria-label="כותרת הנושא" value={editTitle} onChange={e=>setEditTitle(e.target.value)} className="field w-full"/><textarea aria-label="תוכן הנושא" value={editBody} onChange={e=>setEditBody(e.target.value)} className="field min-h-40 w-full"/><div className="flex gap-2"><button type="button" className="btn btn-primary" onClick={async()=>{const r=await fetch("/api/updates",{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({topicId:topic.id,action:"edit",title:editTitle,body:editBody})});const d=await r.json().catch(()=>({}));if(r.ok){setEditingTopic(null);await load()}else{alert(d.error||"שגיאה")}}}>שמירה</button><button type="button" className="btn btn-outline" onClick={()=>setEditingTopic(null)}>ביטול</button></div></div>}
-
-              {open === topic.id && (
-                <div className="border-t border-line bg-soft/30 p-5 sm:p-7">
-                  <div className="mb-4 space-y-3">
-                    {topic.comments.map((item) => (
-                      <div key={item.id} className={"rounded-2xl border border-line bg-bg p-4 " + (item.replyTo ? "ms-6 sm:ms-10" : "")}>
-                        <div className="flex items-center justify-between gap-3">
-                          <b className="text-sm text-ink">{item.username}</b>
-                          <span className="text-[11px] text-mute">{formatDate(item.createdAt)}</span>
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title="עדכונים" text="מה חדש באתר, ומה חושבים על זה." />
+      {topics === null ? <div className="flex justify-center py-16"><Loader2 className="animate-spin text-brand" /></div>
+        : failed ? <Empty icon={Bell} title="העדכונים לא נטענו" text={failed} action={<button className="btn btn-outline" onClick={() => void load()}>ניסיון נוסף</button>} />
+        : topics.length === 0 ? <Empty icon={Bell} title="עדיין לא פורסמו עדכונים" /> : (
+          <div className="space-y-3">
+            {topics.map((topic) => {
+              const isOpen = open === topic.id, comments = topic.comments ?? [];
+              return (
+                <article key={topic.id} className="card !p-0">
+                  <button className="flex w-full items-start gap-3 p-5 text-start" aria-expanded={isOpen} onClick={() => toggle(topic.id)}>
+                    <span className="min-w-0 flex-1"><span className="block text-lg font-bold text-ink">{topic.title}</span><span className="mt-1 block text-xs text-mute">{topic.authorName} · {formatDate(topic.createdAt)}</span></span>
+                    <span className="mt-1 flex items-center gap-1 text-xs text-mute"><MessageCircle size={15} />{comments.length}</span>
+                    <ChevronDown size={18} className={`mt-1 text-mute transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                  </button>
+                  {isOpen && (
+                    <div className="border-t border-line p-5">
+                      {editing?.id === topic.id ? (
+                        <div className="space-y-3">
+                          <input aria-label="כותרת" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} className="field" />
+                          <RichEditor value={editing.body} onChange={(body) => setEditing({ ...editing, body })} placeholder="תוכן העדכון" />
+                          <div className="flex gap-2"><button className="btn btn-primary" disabled={busy} onClick={() => void act(() => request("PATCH", { topicId: topic.id, action: "edit", title: editing.title, body: editing.body })).then((ok) => ok && setEditing(null))}>שמירה</button><button className="btn btn-outline" onClick={() => setEditing(null)}>ביטול</button></div>
                         </div>
-                        <div className="mt-2 text-sm leading-6 text-ink" dangerouslySetInnerHTML={{ __html: formatText(item.body) }} />
-                        <div className="mt-3 flex items-center gap-3"><button onClick={() => { setReplyTo(item.id); setComment(""); }} className="inline-flex items-center gap-1 text-xs font-bold text-brand">
-                          <Reply size={14} />השב להודעה
-                        </button>{user?.role === "admin" && <button type="button" onClick={async () => { if (!window.confirm("למחוק את התגובה?")) return; const response = await fetch("/api/updates", { method: "DELETE", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topicId: topic.id, commentId: item.id }) }); if (response.ok) await load(); }} className="text-xs font-bold text-red-600">מחק</button>}</div>
+                      ) : <div className="rich break-words leading-7 text-ink" dangerouslySetInnerHTML={{ __html: formatText(topic.body) }} />}
+                      {admin && editing?.id !== topic.id && <div className="mt-4 flex gap-2"><button className="btn btn-outline" onClick={() => setEditing({ id: topic.id, title: topic.title, body: topic.body })}><Pencil size={15} />עריכה</button><button className="btn btn-outline !text-danger" disabled={busy} onClick={() => { if (window.confirm("למחוק את העדכון וכל התגובות שבו?")) void act(() => request("PATCH", { topicId: topic.id, action: "delete" })); }}><Trash2 size={15} />מחיקה</button></div>}
+                      <div className="mt-6 space-y-3 border-t border-line pt-5">
+                        {comments.map((item) => (
+                          <div key={item.id} className={`rounded-lg bg-soft p-3.5 ${item.replyTo ? "ms-6" : ""}`}>
+                            <div className="flex items-center justify-between gap-3"><b className="text-sm text-ink">{item.username}</b><span className="text-xs text-mute">{formatDate(item.createdAt)}</span></div>
+                            <div className="rich mt-1 break-words text-sm leading-7 text-ink" dangerouslySetInnerHTML={{ __html: formatText(item.body) }} />
+                            <div className="mt-1.5 flex gap-4">
+                              {user && <button onClick={() => { setReplyTo(item.id); setComment(""); }} className="inline-flex items-center gap-1 text-xs font-bold text-brand"><Reply size={14} />תגובה</button>}
+                              {admin && <button disabled={busy} onClick={() => { if (window.confirm("למחוק את התגובה?")) void act(() => request("DELETE", { topicId: topic.id, commentId: item.id })); }} className="text-xs font-bold text-danger">מחיקה</button>}
+                            </div>
+                          </div>
+                        ))}
+                        {user ? (
+                          <div>
+                            <div className="mb-1.5 flex justify-between text-xs font-bold text-mute"><span>{replyTo ? `תגובה ל${comments.find((c) => c.id === replyTo)?.username ?? "הודעה"}` : "תגובה חדשה"}</span>{replyTo && <button onClick={() => setReplyTo(undefined)}>ביטול</button>}</div>
+                            <RichEditor value={comment} onChange={setComment} placeholder="כתבו תגובה" />
+                            <button disabled={busy || !comment.trim()} onClick={() => void act(() => request("PATCH", { topicId: topic.id, body: comment, replyTo })).then((ok) => { if (ok) { setComment(""); setReplyTo(undefined); } })} className="btn btn-primary mt-3"><Send size={16} />שליחה</button>
+                          </div>
+                        ) : <p className="text-sm text-mute">כדי להגיב יש <Link to="/login" state={{ from: "/updates" }} className="font-bold text-brand underline">להתחבר</Link>.</p>}
                       </div>
-                    ))}
-                  </div>
-
-                  {user ? (
-                    <>
-                      <div className="mb-2 flex items-center justify-between"><p className="text-xs font-bold text-mute">{replyTo ? "תגובה להודעה" : "תגובה חדשה"}</p>{replyTo&&<button type="button" onClick={()=>setReplyTo(undefined)} className="text-xs text-mute">ביטול תגובה</button>}</div>
-                      <Editor value={comment} setValue={setComment} placeholder="כתבו תגובה..." />
-                      <div className="mt-3 flex justify-end">
-                        <button disabled={sending || !comment.trim()} onClick={() => void send(topic.id)} className="btn btn-primary">
-                          <Send size={16} />{sending ? "שולח..." : "שליחת תגובה"}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="rounded-xl bg-bg p-4 text-center text-sm text-mute">כדי להגיב לעדכון יש להתחבר.</div>
+                    </div>
                   )}
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-    </section>
+                </article>
+              );
+            })}
+          </div>
+        )}
+    </div>
   );
 }

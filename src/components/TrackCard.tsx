@@ -1,40 +1,53 @@
-import { Download, Trash2, Podcast, Mic, Scissors } from "lucide-react";
-import type { Track } from "../lib/types"; import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { AudioLines, Check, Download, FileText, Layers, Mic, Music, Pencil, Podcast, Trash2 } from "lucide-react";
+import type { Track, TrackKind } from "../lib/types";
+import { useAppStore } from "../lib/AppStore";
+import { useToast } from "../lib/ToastContext";
+import { voiceCatalog } from "../lib/catalogs";
+import { errorMessage } from "../lib/useAiAction";
+import { addAudio } from "../lib/studio/store";
+import { downloadBlob } from "../lib/studio/exporter";
+import { formatTime } from "./ui";
 
-export default function TrackCard({ track, onRemove }: { track: Track; onRemove: (id: string) => void }) { const navigate=useNavigate();
+export const KINDS: Record<TrackKind, { label: string; icon: typeof Mic }> = {
+  narration: { label: "קריינות", icon: Mic }, podcast: { label: "פודקאסט", icon: Podcast }, music: { label: "מוזיקה", icon: Music }, mix: { label: "מיקס", icon: Layers },
+};
+const voiceName = (value: string) => value.split(" / ").map((id) => voiceCatalog.find((v) => v.id === id)?.name ?? id).join(" ו");
+
+export default function TrackCard({ track }: { track: Track }) {
+  const store = useAppStore(), showToast = useToast(), navigate = useNavigate();
+  const [title, setTitle] = useState<string | null>(null), [showText, setShowText] = useState(false), [adding, setAdding] = useState(false);
+  const { icon: Icon, label } = KINDS[track.kind] ?? KINDS.narration, style = store.allStyles.find((s) => s.value === track.style)?.label ?? "";
+  const extension = track.blob.type.includes("mpeg") ? "mp3" : "wav";
+  const attempt = async (action: () => Promise<unknown>) => { try { await action(); } catch (error) { showToast(errorMessage(error)); } };
+  const toStudio = async () => {
+    setAdding(true);
+    await attempt(async () => { await addAudio({ blob: track.blob, name: track.title, kind: track.kind, origin: `track:${track.id}` }); navigate("/editor"); });
+    setAdding(false);
+  };
+  const rename = () => void attempt(async () => { if (title?.trim()) await store.renameTrack(track.id, title); setTitle(null); });
+
   return (
-    <div className="card flex flex-col items-start justify-between gap-3 rounded-xl p-3 sm:flex-row sm:items-center sm:rounded-2xl sm:p-4">
-      <div className="w-full min-w-0 flex-grow sm:w-auto">
-        <div className="flex items-center gap-1.5">
-          {track.kind === "podcast" ? (
-            <Podcast size={13} className="shrink-0 text-brand" />
-          ) : (
-            <Mic size={13} className="shrink-0 text-brand" />
-          )}
-          <div className="truncate text-xs font-bold text-ink sm:text-sm">{track.title}</div>
-        </div>
-        <div className="mt-0.5 text-[10px] text-mute">
-          {track.voice} · {track.style} · {new Date(track.createdAt).toLocaleString("he-IL")}
+    <article className="rounded-xl border border-line bg-surface p-3.5">
+      <div className="flex items-start gap-3">
+        <Icon size={18} className="mt-1 shrink-0 text-brand" aria-label={label} />
+        <div className="min-w-0 flex-1">
+          {title === null ? <h3 className="truncate font-bold text-ink">{track.title}</h3>
+            : <div className="flex gap-1"><input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") rename(); if (e.key === "Escape") setTitle(null); }} className="field !py-1.5" aria-label="שם ההקלטה" /><button className="btn-icon" onClick={rename} aria-label="שמירת השם"><Check size={17} /></button></div>}
+          <p className="mt-0.5 text-xs leading-5 text-mute">{[voiceName(track.voice), style, track.duration ? formatTime(track.duration) : "", new Date(track.createdAt).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })].filter(Boolean).join(" · ")}</p>
         </div>
       </div>
-      <div className="flex w-full items-center justify-between gap-2 border-t border-line pt-2 sm:w-auto sm:justify-end sm:border-t-0 sm:pt-0">
-        <audio src={track.url} controls className="w-full sm:w-48" />
-        <a
-          href={track.url}
-          download={`${track.kind}_${track.createdAt}.wav`}
-          className="shrink-0 rounded-lg p-2 text-brand hover:bg-soft"
-          title="הורדה"
-        >
-          <Download size={18} />
-        </a>
-        <button
-          onClick={() => onRemove(track.id)}
-          className="shrink-0 rounded-lg p-2 text-mute hover:bg-soft hover:text-danger"
-          title="מחיקה"
-        >
-          <Trash2 size={18} />
-        </button>
+      <audio src={track.url} controls preload="none" className="mt-3 w-full" />
+      <div className="mt-2.5 flex items-center gap-1">
+        <button className="btn btn-quiet !min-h-9 !px-3" disabled={adding} onClick={() => void toStudio()}><AudioLines size={16} />עריכה באולפן</button>
+        <span className="flex-1" />
+        {track.sourceText && <button className="btn-icon" aria-pressed={showText} onClick={() => setShowText((s) => !s)} title="הטקסט" aria-label="הטקסט"><FileText size={17} /></button>}
+        <button className="btn-icon" onClick={() => setTitle(track.title)} title="שינוי שם" aria-label="שינוי שם"><Pencil size={16} /></button>
+        <button className="btn-icon" onClick={() => downloadBlob(track.blob, `${track.title}.${extension}`)} title="הורדה" aria-label="הורדה"><Download size={17} /></button>
+        <button className="btn-icon hover:!text-danger" onClick={() => { if (window.confirm(`למחוק את "${track.title}" מהספרייה?`)) void attempt(() => store.removeTrack(track.id)); }} title="מחיקה" aria-label="מחיקה"><Trash2 size={17} /></button>
       </div>
-    </div>
+      {showText && <p className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-soft p-3 text-sm leading-6 text-ink">{track.sourceText}</p>}
+    </article>
   );
 }

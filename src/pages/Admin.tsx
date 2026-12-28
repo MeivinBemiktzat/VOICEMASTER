@@ -1,25 +1,77 @@
-import { useEffect,useState } from "react"; import type { FormEvent } from "react";
-import { ShieldCheck, Users, Mic2, Type, RefreshCw, Mail, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
+import RichEditor from "../components/RichEditor";
+import { Empty, PageHeader } from "../components/ui";
 
-type AdminUser={userId:string;username:string;role:"user"|"admin";createdAt:string};
-type Stats=Record<string,any>; type Contact={id:string;username:string;type:string;subject:string;body:string;rating?:number;createdAt:string;adminReply?:string;repliedAt?:string};
+type AdminUser = { userId: string; username: string; role: "user" | "admin"; createdAt: string };
+type Contact = { id: string; username: string; type: string; subject: string; body: string; rating?: number; createdAt: string; adminReply?: string; repliedAt?: string };
+type Stats = { users?: number; voiceoversCreated?: number; voiceoversToday?: number; totalCharacters?: number };
 
-export default function Admin(){
- const {user,loading}=useAuth(); const toast=useToast();
- const [users,setUsers]=useState<AdminUser[]>([]); const [contacts,setContacts]=useState<Contact[]>([]); const [replyTexts,setReplyTexts]=useState<Record<string,string>>({}); const [replyBusy,setReplyBusy]=useState<string|null>(null); const [stats,setStats]=useState<Stats>({}); const [busy,setBusy]=useState(true); const [topicBusy,setTopicBusy]=useState(false); const [topicBody,setTopicBody]=useState("");
- const load=async()=>{setBusy(true);try{const r=await fetch("/api/admin",{credentials:"same-origin"});const d=await r.json().catch(()=>({}));if(r.status===403){toast("אין לך גישה לממשק הניהול");return;}if(!r.ok)throw new Error(d.error||"לא ניתן לטעון את ממשק הניהול");setUsers(d.users||[]);setStats(d.stats||{});const cr=await fetch("/api/contact",{credentials:"same-origin"});if(cr.ok){const cd=await cr.json();setContacts(cd.contacts||[]);}}catch(e){toast(e instanceof Error?e.message:"שגיאה");}finally{setBusy(false);}};
- useEffect(()=>{if(!loading&&user?.role==="admin")load();},[loading,user]);
- const createTopic=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form);const title=String(f.get("title")||"").trim();const body=String(f.get("body")||"").trim();if(!title||!body)return;setTopicBusy(true);try{const r=await fetch("/api/updates",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({title,body})});const d=await r.json();if(!r.ok)throw new Error(d.error||"לא ניתן לפרסם");form.reset();toast("העדכון פורסם בהצלחה","success");}catch(err){toast(err instanceof Error?err.message:"שגיאה")}finally{setTopicBusy(false)}};
- const setRole=async(u:AdminUser,role:"user"|"admin")=>{try{const r=await fetch("/api/admin",{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({userId:u.userId,role})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"לא ניתן לשנות הרשאה");setUsers(prev=>prev.map(x=>x.userId===u.userId?{...x,role}:x));toast("הרשאת המשתמש עודכנה","success");}catch(e){toast(e instanceof Error?e.message:"שגיאה");}};
- if(loading)return <section className="mx-auto max-w-5xl py-16 text-center text-mute">טוען הרשאות...</section>;
- if(!user||user.role!=="admin")return <section className="mx-auto max-w-xl py-16 text-center"><div className="card rounded-[2rem] p-8"><ShieldCheck className="mx-auto mb-4 text-danger" size={42}/><h1 className="font-display text-2xl font-black text-ink">אין לך גישה לממשק הניהול</h1><p className="mt-2 text-sm text-mute">העמוד הזה זמין למנהלי האתר בלבד.</p></div></section>;
- if(busy)return <section className="mx-auto max-w-5xl py-16 text-center text-mute">טוען ממשק ניהול...</section>;
- return <section className="mx-auto max-w-5xl">
-  <div className="mb-7 flex items-start justify-between gap-4"><div className="flex items-start gap-4"><div className="rounded-2xl bg-brand/10 p-3 text-brand"><ShieldCheck size={26}/></div><div><p className="mb-1 text-xs font-bold uppercase tracking-[.18em] text-brand">ניהול</p><h1 className="font-display text-3xl font-black text-ink sm:text-4xl">ממשק ניהול</h1><p className="mt-2 text-sm text-mute">סטטיסטיקות, משתמשים והרשאות.</p></div></div><button onClick={load} className="btn btn-outline"><RefreshCw size={16}/>רענון</button></div>
-  <div className="mb-5 grid gap-4 sm:grid-cols-3"><div className="card rounded-2xl p-5"><Users className="mb-3 text-brand"/><p className="text-xs font-bold text-mute">משתמשים</p><p className="text-3xl font-black text-ink">{stats.users??users.length}</p></div><div className="card rounded-2xl p-5"><Mic2 className="mb-3 text-brand"/><p className="text-xs font-bold text-mute">קריינויות</p><p className="text-3xl font-black text-ink">{stats.voiceoversCreated??0}</p></div><div className="card rounded-2xl p-5"><Type className="mb-3 text-brand"/><p className="text-xs font-bold text-mute">תווים</p><p className="text-3xl font-black text-ink">{stats.totalCharacters??0}</p></div></div>
-  <div className="mb-5 card rounded-[2rem] p-5 sm:p-7"><div className="flex items-center justify-between gap-3"><div><h2 className="font-display text-xl font-black text-ink">פרסום עדכון</h2><p className="mt-1 text-xs text-mute">יצירת נושא חדש תופיע בממשק העדכונים לכל המשתמשים.</p></div><a href="/updates" className="btn btn-outline">לממשק העדכונים</a></div><form onSubmit={createTopic} className="mt-5 space-y-3"><input name="title" className="field w-full" placeholder="כותרת העדכון" required/><div className="overflow-hidden rounded-2xl border border-line bg-bg/60"><div className="flex flex-wrap gap-1 border-b border-line bg-soft/50 p-2"><button type="button" onClick={()=>setTopicBody(v=>v+"**הדגשה**")} className="rounded-lg px-3 py-2 font-black text-mute hover:bg-soft" title="הדגשה">B</button><button type="button" onClick={()=>setTopicBody(v=>v+"*הטיה*")} className="rounded-lg px-3 py-2 italic text-mute hover:bg-soft" title="הטיה">I</button><button type="button" onClick={()=>setTopicBody(v=>v+"__קו תחתון__")} className="rounded-lg px-3 py-2 text-mute hover:bg-soft" title="קו תחתון"><u>U</u></button><button type="button" onClick={()=>setTopicBody(v=>v+"> ציטוט")} className="rounded-lg px-3 py-2 text-mute hover:bg-soft" title="ציטוט">❝</button><button type="button" onClick={()=>setTopicBody(v=>v+"- פריט ברשימה")} className="rounded-lg px-3 py-2 text-mute hover:bg-soft" title="רשימה">☷</button></div><textarea name="body" value={topicBody} onChange={e=>setTopicBody(e.target.value)} className="min-h-40 w-full resize-y bg-transparent p-4 text-sm leading-7 text-ink outline-none" placeholder="תוכן העדכון..." required/></div><div className="flex justify-end"><button className="btn btn-primary" type="submit" disabled={topicBusy}>{topicBusy?"מפרסם...":"פרסום עדכון"}</button></div></form></div>
-<div className="mt-5 card overflow-hidden rounded-[2rem]"><div className="flex items-center gap-2 border-b border-line px-5 py-4"><Mail className="text-brand"/><h2 className="font-display text-xl font-black text-ink">פניות מהאתר</h2></div>{contacts.length===0?<p className="p-6 text-sm text-mute">אין פניות חדשות.</p>:<div className="divide-y divide-line">{contacts.map(x=><div key={x.id} className="p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-ink">{x.type}</b>{x.subject&&<span className="ms-2 text-sm text-mute">· {x.subject}</span>}<p className="text-xs text-mute">מאת {x.username} · {new Date(x.createdAt).toLocaleString("he-IL")}</p></div><button onClick={async()=>{await fetch("/api/contact",{method:"DELETE",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id})});setContacts(v=>v.filter(y=>y.id!==x.id))}} className="rounded-lg p-2 text-mute hover:text-danger" title="מחיקה"><Trash2 size={16}/></button></div>{x.rating&&<div className="mt-2 text-yellow-500">{"★".repeat(x.rating)}{"☆".repeat(5-x.rating)}</div>}<p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-ink">{x.body}</p>{x.adminReply&&<div className="mt-4 rounded-xl border border-brand/20 bg-brand/5 p-4"><b className="text-sm text-brand">תשובת מנהל · {x.repliedAt?new Date(x.repliedAt).toLocaleString("he-IL"):""}</b><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-ink">{x.adminReply}</p></div>}<div className="mt-4 space-y-2"><label className="block text-xs font-bold text-mute">{x.adminReply?"עריכת תשובת המנהל":"כתיבת תשובה לפונה"}</label><textarea value={replyTexts[x.id]??x.adminReply??""} onChange={e=>setReplyTexts(v=>({...v,[x.id]:e.target.value}))} className="field min-h-20 w-full" placeholder="כתבו תשובה..."/><div className="flex justify-end"><button disabled={replyBusy===x.id||!(replyTexts[x.id]??x.adminReply??"").trim()} onClick={async()=>{setReplyBusy(x.id);try{const r=await fetch("/api/contact",{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:x.id,reply:replyTexts[x.id]??x.adminReply??""})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"לא ניתן לשמור תשובה");setContacts(v=>v.map(y=>y.id===x.id?d.contact:y));toast("התשובה נשמרה","success")}catch(e){toast(e instanceof Error?e.message:"שגיאה")}finally{setReplyBusy(null)}}} className="btn btn-primary">{replyBusy===x.id?"שומר...":"שמירת תשובה"}</button></div></div></div>)}</div>}</div>\n  <div className="card overflow-hidden rounded-[2rem]"><div className="border-b border-line px-5 py-4"><h2 className="font-display text-xl font-black text-ink">רשימת משתמשים</h2></div><div className="divide-y divide-line">{users.map(u=><div key={u.userId} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-black text-ink">{u.username}</p><p className="text-xs text-mute">{u.role==="admin"?"מנהל":"משתמש רגיל"}</p></div><div className="flex gap-2"><button onClick={()=>setRole(u,"user")} disabled={u.role==="user"||u.userId===user.userId} className={`btn ${u.role==="user"?"btn-primary":"btn-outline"}`}>משתמש רגיל</button><button onClick={()=>setRole(u,"admin")} disabled={u.role==="admin"} className={`btn ${u.role==="admin"?"btn-primary":"btn-outline"}`}>מנהל</button></div></div>)}</div></div>
- </section>;
+async function request(path: string, method = "GET", body?: unknown) {
+  const response = await fetch(path, { method, credentials: "same-origin", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(response.status === 403 ? "אין לך גישה לממשק הניהול" : data.error || "הפעולה לא הושלמה");
+  return data;
+}
+const when = (value: string) => new Date(value).toLocaleString("he-IL", { dateStyle: "medium", timeStyle: "short" });
+
+export default function Admin() {
+  const { user, loading } = useAuth(), toast = useToast();
+  const [users, setUsers] = useState<AdminUser[]>([]), [contacts, setContacts] = useState<Contact[]>([]), [stats, setStats] = useState<Stats>({}), [ready, setReady] = useState(false);
+  const [replies, setReplies] = useState<Record<string, string>>({}), [busy, setBusy] = useState<string | null>(null), [title, setTitle] = useState(""), [body, setBody] = useState("");
+  const admin = user?.role === "admin";
+
+  const act = useCallback(async (key: string, task: () => Promise<void>) => {
+    setBusy(key);
+    try { await task(); } catch (error) { toast(error instanceof Error ? error.message : "שגיאה"); } finally { setBusy(null); }
+  }, [toast]);
+  const load = useCallback(() => act("load", async () => {
+    try { const [main, inbox] = await Promise.all([request("/api/admin"), request("/api/contact")]); setUsers(main.users || []); setStats(main.stats || {}); setContacts(inbox.contacts || []); }
+    finally { setReady(true); }
+  }), [act]);
+  useEffect(() => { if (!loading && admin) void load(); }, [loading, admin, load]);
+
+  const publish = (e: FormEvent) => { e.preventDefault(); if (!title.trim() || !body.trim()) return toast("הזינו כותרת ותוכן"); void act("publish", async () => { await request("/api/updates", "POST", { title: title.trim(), body: body.trim() }); setTitle(""); setBody(""); toast("העדכון פורסם", "success"); }); };
+  const setRole = (u: AdminUser, role: "user" | "admin") => act(u.userId, async () => { await request("/api/admin", "PATCH", { userId: u.userId, role }); setUsers((v) => v.map((x) => (x.userId === u.userId ? { ...x, role } : x))); toast("ההרשאה עודכנה", "success"); });
+  const removeContact = (x: Contact) => { if (window.confirm("למחוק את הפנייה?")) void act(x.id, async () => { await request("/api/contact", "DELETE", { id: x.id }); setContacts((v) => v.filter((y) => y.id !== x.id)); }); };
+  const reply = (x: Contact, text: string) => act(x.id, async () => { const d = await request("/api/contact", "PATCH", { id: x.id, reply: text }); setContacts((v) => v.map((y) => (y.id === x.id ? d.contact : y))); toast("התשובה נשמרה", "success"); });
+
+  if (loading || (admin && !ready)) return <div className="flex justify-center py-24"><Loader2 className="animate-spin text-brand" /></div>;
+  if (!admin) return <Empty icon={ShieldCheck} title="אין לך גישה לממשק הניהול" text="העמוד זמין למנהלי האתר בלבד." />;
+  const figures: Array<[string, number]> = [["משתמשים", stats.users ?? users.length], ["הפקות", stats.voiceoversCreated ?? 0], ["הפקות היום", stats.voiceoversToday ?? 0], ["תווים", stats.totalCharacters ?? 0]];
+  return (
+    <>
+      <PageHeader title="ממשק ניהול" actions={<button onClick={() => void load()} disabled={busy === "load"} className="btn btn-outline"><RefreshCw size={16} className={busy === "load" ? "animate-spin" : ""} />רענון</button>} />
+      <dl className="card mb-6 grid grid-cols-2 gap-y-5 sm:grid-cols-4">{figures.map(([label, value]) => <div key={label}><dt className="text-xs font-bold text-mute">{label}</dt><dd className="mt-1 text-2xl font-bold tabular-nums text-ink">{Number(value).toLocaleString("he-IL")}</dd></div>)}</dl>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <section>
+          <div className="mb-3 flex items-center justify-between"><h2 className="font-bold text-ink">פרסום עדכון</h2><Link to="/updates" className="text-sm font-bold text-brand hover:underline">לעמוד העדכונים</Link></div>
+          <form onSubmit={publish} className="card space-y-3"><input value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="כותרת" aria-label="כותרת העדכון" /><RichEditor value={body} onChange={setBody} placeholder="תוכן העדכון" /><button className="btn btn-primary" disabled={busy === "publish"}>{busy === "publish" ? "מפרסם" : "פרסום"}</button></form>
+          <h2 className="mb-3 mt-8 font-bold text-ink">משתמשים</h2>
+          <ul className="card divide-y divide-line !p-0">{users.map((u) => (
+            <li key={u.userId} className="flex items-center gap-3 px-4 py-3"><span className="min-w-0 flex-1 truncate font-bold text-ink">{u.username}</span>
+              <select value={u.role} disabled={busy === u.userId || u.userId === user!.userId} onChange={(e) => void setRole(u, e.target.value as "user" | "admin")} className="field !w-auto !py-1.5" aria-label={`הרשאה של ${u.username}`}><option value="user">משתמש</option><option value="admin">מנהל</option></select>
+            </li>))}</ul>
+        </section>
+        <section>
+          <h2 className="mb-3 font-bold text-ink">פניות מהאתר</h2>
+          {!contacts.length ? <p className="card text-sm text-mute">אין פניות.</p> : <div className="space-y-3">{contacts.map((x) => {
+            const text = replies[x.id] ?? x.adminReply ?? "";
+            return (
+              <article key={x.id} className="card">
+                <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><b className="text-ink">{x.type}{x.subject && ` · ${x.subject}`}</b><p className="text-xs text-mute">{x.username} · {when(x.createdAt)}{x.rating ? ` · דירוג ${x.rating} מתוך 5` : ""}</p></div><button onClick={() => removeContact(x)} className="btn-icon hover:!text-danger" title="מחיקה" aria-label="מחיקת הפנייה"><Trash2 size={16} /></button></div>
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-ink">{x.body}</p>
+                <label className="label mt-3" htmlFor={`reply-${x.id}`}>{x.adminReply ? `התשובה שנשלחה${x.repliedAt ? ` · ${when(x.repliedAt)}` : ""}` : "תשובה"}</label>
+                <textarea id={`reply-${x.id}`} value={text} onChange={(e) => setReplies((v) => ({ ...v, [x.id]: e.target.value }))} rows={3} className="field resize-y" />
+                <button disabled={busy === x.id || !text.trim() || text === x.adminReply} onClick={() => void reply(x, text)} className="btn btn-quiet mt-2">{busy === x.id ? "שומר" : "שמירת תשובה"}</button>
+              </article>
+            );
+          })}</div>}
+        </section>
+      </div>
+    </>
+  );
 }

@@ -1,20 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { STORAGE_KEYS } from "../lib/storage";
 
-function initialDark(): boolean {
-  const stored = localStorage.getItem(STORAGE_KEYS.darkMode);
-  if (stored !== null) return stored === "true";
-  return true;
+/** מצב התצוגה משותף לכל האתר, כדי שכל הכפתורים יציגו תמיד את אותו מצב. */
+const listeners = new Set<() => void>();
+let dark = (() => { try { return localStorage.getItem(STORAGE_KEYS.darkMode) !== "false"; } catch { return true; } })();
+
+function setDark(value: boolean) {
+  dark = value;
+  document.documentElement.classList.toggle("dark", value);
+  try { localStorage.setItem(STORAGE_KEYS.darkMode, String(value)); } catch { /* אחסון חסום */ }
+  listeners.forEach((listener) => listener());
 }
 
 export function useDarkMode() {
-  const [isDark, setIsDark] = useState<boolean>(initialDark);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", isDark);
-    localStorage.setItem(STORAGE_KEYS.darkMode, String(isDark));
-  }, [isDark]);
-
-  const toggle = useCallback(() => setIsDark((d) => !d), []);
-  return { isDark, toggle };
+  const isDark = useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, () => dark);
+  return { isDark, toggle: useCallback(() => setDark(!dark), []) };
 }

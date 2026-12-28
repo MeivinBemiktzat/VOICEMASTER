@@ -18,9 +18,7 @@
     <script>
       // מחיל מצב לילה לפני הציור הראשון כדי למנוע הבהוב
       try {
-        var s = localStorage.getItem("voice_master_dark_mode");
-        var d = s === null ? window.matchMedia("(prefers-color-scheme: dark)").matches : s === "true";
-        if (d) document.documentElement.classList.add("dark");
+        if (localStorage.getItem("voice_master_dark_mode") !== "false") document.documentElement.classList.add("dark");
       } catch (e) {}
     </script>
   </head>

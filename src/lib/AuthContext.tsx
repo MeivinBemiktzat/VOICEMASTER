@@ -1,7 +1,95 @@
-import { createContext,useContext,useEffect,useState,type ReactNode } from "react";
-export type User={userId:string;username:string;role:"user"|"admin";avatarUrl?:string};
-type AuthValue={user:User|null;loading:boolean;register:(username:string,password:string)=>Promise<void>;login:(username:string,password:string)=>Promise<void>;logout:()=>Promise<void>;uploadAvatar:(file:File)=>Promise<void>};
-const AuthContext=createContext<AuthValue|null>(null);
-async function call(action:string,body?:unknown,method="POST"){const r=await fetch("/api/auth?action="+encodeURIComponent(action),{method,credentials:"same-origin",headers:body?{"Content-Type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||"שגיאת התחברות");return data;}
-export function AuthProvider({children}:{children:ReactNode}){const[user,setUser]=useState<User|null>(null);const[loading,setLoading]=useState(true);useEffect(()=>{call("me",undefined,"GET").then(d=>setUser(d.user)).catch(()=>setUser(null)).finally(()=>setLoading(false));},[]);const register=async(u:string,p:string)=>{const d=await call("register",{username:u,password:p});setUser(d.user);};const login=async(u:string,p:string)=>{const d=await call("login",{username:u,password:p});setUser(d.user);};const logout=async()=>{await call("logout");setUser(null);};const uploadAvatar=async(file:File)=>{if(!["image/png","image/jpeg","image/webp"].includes(file.type))throw new Error("יש להעלות PNG, JPG או WebP");const r=await fetch("/api/auth?action=avatar",{method:"POST",credentials:"same-origin",headers:{"Content-Type":file.type},body:file});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"לא ניתן לעדכן תמונה");setUser(d.user);};return <AuthContext.Provider value={{user,loading,register,login,logout,uploadAvatar}}>{children}</AuthContext.Provider>;}
-export function useAuth(){const v=useContext(AuthContext);if(!v)throw new Error("useAuth must be used inside AuthProvider");return v;}
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+
+export type User = { userId: string; username: string; role: "user" | "admin"; avatarUrl?: string };
+
+interface AuthValue {
+  user: User | null;
+  loading: boolean;
+  /** שרת החשבונות אינו זמין. היצירה והעריכה ממשיכות לעבוד במצב מקומי. */
+  unavailable: boolean;
+  /** מותר להפיק קריינות: משתמש מחובר, או מצב מקומי בזמן תקלה בשרת */
+  canCreate: boolean;
+  refresh: () => Promise<void>;
+  register: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  uploadAvatar: (file: File) => Promise<void>;
+}
+
+const AuthContext = createContext<AuthValue | null>(null);
+const LAST_USER = "voicemaster_last_user";
+
+class AuthError extends Error {
+  constructor(message: string, readonly status: number, readonly data: any) { super(message); }
+}
+
+async function call(action: string, init: RequestInit = {}): Promise<any> {
+  let response: Response;
+  try { response = await fetch(`/api/auth?action=${encodeURIComponent(action)}`, { credentials: "same-origin", ...init }); }
+  catch { throw new AuthError("אין חיבור לשרת. בדקו את החיבור לאינטרנט.", 0, {}); }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new AuthError(data.error || "שגיאת התחברות", response.status, data);
+  return data;
+}
+const post = (action: string, body?: unknown) => call(action, {
+  method: "POST",
+  ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+});
+
+function rememberedUser(): User | null {
+  try { return JSON.parse(localStorage.getItem(LAST_USER) || "null"); } catch { return null; }
+}
+function remember(user: User | null) {
+  try {
+    if (user) localStorage.setItem(LAST_USER, JSON.stringify({ userId: user.userId, username: user.username, role: "user" }));
+    else localStorage.removeItem(LAST_USER);
+  } catch { /* אחסון חסום */ }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUserState] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
+  const setUser = useCallback((next: User | null) => { setUserState(next); remember(next); setUnavailable(false); }, []);
+
+  const refresh = useCallback(async () => {
+    try { setUser((await call("me")).user ?? null); }
+    catch (error) {
+      const { status, data } = error as AuthError;
+      if (status === 401) setUser(null);
+      else {
+        // תקלה בשרת אינה ניתוק: ממשיכים עם המשתמש האחרון, כדי שההקלטות שלו יישארו נגישות.
+        const last = rememberedUser();
+        setUnavailable(true);
+        setUserState(last && (!data?.userId || data.userId === last.userId) ? last : null);
+      }
+    } finally { setLoading(false); }
+  }, [setUser]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+  // כשהשרת נפל, בודקים מדי פעם אם חזר.
+  useEffect(() => {
+    if (!unavailable) return;
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 180_000);
+    return () => window.clearInterval(timer);
+  }, [unavailable, refresh]);
+
+  const value = useMemo<AuthValue>(() => ({
+    user, loading, unavailable, canCreate: !!user || unavailable, refresh,
+    register: async (username, password) => setUser((await post("register", { username, password })).user),
+    login: async (username, password) => setUser((await post("login", { username, password })).user),
+    logout: async () => { await post("logout"); setUser(null); },
+    uploadAvatar: async (file) => {
+      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("יש להעלות PNG, JPG או WebP");
+      if (file.size > 4 * 1024 * 1024) throw new Error("התמונה גדולה מדי. אפשר להעלות עד 4MB.");
+      setUser((await call("avatar", { method: "POST", headers: { "Content-Type": file.type }, body: file })).user);
+    },
+  }), [user, loading, unavailable, refresh, setUser]);
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error("useAuth must be used inside AuthProvider");
+  return value;
+}

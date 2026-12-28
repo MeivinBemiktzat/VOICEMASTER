@@ -25,4 +25,14 @@ export const STORAGE_KEYS = {
   darkMode: "voice_master_dark_mode",
   accent: "voice_master_accent",
   compact: "voice_master_compact",
+  voice: "voicemaster_voice",
+  style: "voicemaster_style",
+  draft: "voicemaster_draft",
 };
+
+export function readText(key: string, fallback = ""): string {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+export function writeText(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* אחסון חסום או מלא */ }
+}

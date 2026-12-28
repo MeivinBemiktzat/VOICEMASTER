@@ -17,7 +17,7 @@ export interface StyleOption {
   instruction?: string;
 }
 
-export type TrackKind = "narration" | "podcast";
+export type TrackKind = "narration" | "podcast" | "music" | "mix";
 
 export interface Track {
   id: string;
@@ -28,6 +28,8 @@ export interface Track {
   blob: Blob;
   createdAt: number;
   kind: TrackKind;
+  duration?: number;
+  sourceText?: string;
 }
 
 export interface ApiCallOptions {
@@ -38,15 +40,4 @@ export interface ApiCallOptions {
 export interface SpeakerConfig {
   name: string;
   voice: string;
-}
-
-
-export interface StoredTrack {
-  id: string;
-  title: string;
-  voice: string;
-  style: string;
-  createdAt: number;
-  kind: TrackKind;
-  url: string;
 }

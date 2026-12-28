@@ -1,12 +1,35 @@
-import { useState, type FormEvent } from "react";
-import { useNavigate, Link, useLocation } from "react-router-dom";
-import { LogIn, UserPlus } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Loader2 } from "lucide-react";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
 
-export default function AuthPage({ mode = "login" }: { mode?: "login"|"register" }) {
-  const [register,setRegister]=useState(mode==="register"); const [username,setUsername]=useState(""); const [password,setPassword]=useState(""); const [busy,setBusy]=useState(false);
-  const {login}=useAuth(); const auth=useAuth(); const toast=useToast(); const navigate=useNavigate(); const location=useLocation();
-  const submit=async(e:FormEvent)=>{e.preventDefault();setBusy(true);try{if(register) await auth.register(username,password);else await login(username,password);toast(register?"ההרשמה הצליחה":"התחברת בהצלחה","success");navigate((location.state as { fromSettings?: boolean } | null)?.fromSettings ? "/settings" : "/");}catch(e){toast(e instanceof Error?e.message:"שגיאה");}finally{setBusy(false);}};
-  return <section className="mx-auto max-w-md py-10"><div className="card rounded-[2rem] p-7 sm:p-9"><div className="mb-6 text-center"><div className="mx-auto mb-3 flex size-16 items-center justify-center rounded-full bg-brand text-2xl font-black text-onbrand">{register?"הרשמה":"כניסה"}</div><h1 className="font-display text-2xl font-black text-ink">{register?"יצירת חשבון":"התחברות"}</h1><p className="mt-2 text-sm text-mute">{register?"צרו חשבון כדי ליצור קריינויות":"הכניסו את פרטי החשבון שלכם"}</p></div><form onSubmit={submit} className="space-y-4"><input required minLength={3} value={username} onChange={e=>setUsername(e.target.value)} className="field w-full" placeholder="שם משתמש"/><input required minLength={6} type="password" value={password} onChange={e=>setPassword(e.target.value)} className="field w-full" placeholder="סיסמה"/><button disabled={busy} className="btn btn-primary w-full">{register?<UserPlus size={17}/>:<LogIn size={17}/>} {register?"הרשמה":"התחברות"}</button></form><button onClick={()=>setRegister(!register)} className="mt-5 w-full text-center text-xs font-bold text-brand">{register?"כבר יש לי חשבון — להתחברות":"אין לי חשבון — להרשמה"}</button><Link to="/" className="mt-3 block text-center text-xs text-mute">חזרה לבית</Link></div></section>;
+export default function AuthPage({ mode = "login" }: { mode?: "login" | "register" }) {
+  const auth = useAuth(), toast = useToast(), navigate = useNavigate(), location = useLocation();
+  const [register, setRegister] = useState(mode === "register"), [username, setUsername] = useState(""), [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const from = (location.state as { from?: string } | null)?.from || "/";
+  useEffect(() => { setRegister(mode === "register"); }, [mode]);
+  useEffect(() => { if (auth.user && !auth.unavailable && !busy) navigate(from, { replace: true }); }, [auth.user, auth.unavailable, busy, from, navigate]);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setError("");
+    try {
+      await (register ? auth.register : auth.login)(username.trim(), password);
+      toast(register ? "החשבון נוצר" : "התחברתם בהצלחה", "success"); navigate(from, { replace: true });
+    } catch (err) { setError(err instanceof Error ? err.message : "שגיאה"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="mx-auto max-w-sm py-8">
+      <h1 className="font-display text-3xl text-ink">{register ? "יצירת חשבון" : "התחברות"}</h1>
+      <p className="mt-2 text-sm leading-6 text-mute">{register ? "החשבון מאפשר להפיק קריינות ולהגיב לעדכונים." : "הזינו את פרטי החשבון שלכם."}</p>
+      <form onSubmit={submit} className="card mt-6 space-y-4">
+        <div><label className="label" htmlFor="username">שם משתמש</label><input id="username" required minLength={3} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className="field" /></div>
+        <div><label className="label" htmlFor="password">סיסמה</label><input id="password" required minLength={6} type="password" autoComplete={register ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="field" />{register && <p className="mt-1.5 text-xs text-mute">לפחות 6 תווים</p>}</div>
+        {error && <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm leading-6 text-danger">{error}</p>}
+        <button disabled={busy} className="btn btn-primary w-full">{busy && <Loader2 size={16} className="animate-spin" />}{register ? "יצירת חשבון" : "התחברות"}</button>
+      </form>
+      <button onClick={() => { setRegister(!register); setError(""); }} className="mt-4 w-full py-2 text-center text-sm font-bold text-brand hover:underline">{register ? "כבר יש לי חשבון" : "אין לי חשבון, להרשמה"}</button>
+    </section>
+  );
 }

@@ -1,102 +1,176 @@
-import {useEffect,useMemo,useRef,useState} from "react";
-import {Upload,Plus,Download,Volume2,SlidersHorizontal,Trash2,Sparkles,Play,Scissors,AudioLines,Music2,WandSparkles} from "lucide-react";
-import {useAppStore} from "../lib/AppStore";
-import {useAiAction} from "../lib/useAiAction";
-import {geminiTextCall} from "../lib/gemini";
-import {renderMusic,type MusicPlan} from "../lib/music";
-import {durationOf,exportMix,type AudioClip,type ClipEffect,waveformOf,EFFECTS,createSoundEffect} from "../lib/audioEditor";
-const instruments=["piano","bass","strings","synth","flute","guitar","drum","bell"];
-const standaloneEffects=["ווש","רוח","עלייה","ירידה","רעש","ביפ","פעמון","אזעקה","מכה","טיק","קליק","פעימה","מדע בדיוני","לייזר","בועה","התראה","תוף","צחוק אלקטרוני"];
-const effectTitles:Record<string,string>={narration:"קריינות",upload:"קובץ מהמחשב",music:"מוזיקת רקע",effect:"אפקט שמע"};
-const freshId=()=>crypto.randomUUID();
-export default function AudioEditor(){
- const store=useAppStore();const{loadingKey,run}=useAiAction();
- const[clips,setClips]=useState<AudioClip[]>([]);const[zoom,setZoom]=useState(1);const[selected,setSelected]=useState<string|null>(null);
- const[master,setMaster]=useState(1);const[brief,setBrief]=useState("מוזיקת רקע רגועה לקריינות, ללא מלודיה בולטת");
- const[error,setError]=useState("");const[showNarrations,setShowNarrations]=useState(false);const[previewUrl,setPreviewUrl]=useState("");
- const[busy,setBusy]=useState(false);const[cutMode,setCutMode]=useState(false);const[cutStart,setCutStart]=useState<number|null>(null);const[cutEnd,setCutEnd]=useState<number|null>(null);
- const timelineRef=useRef<HTMLDivElement>(null);const audioRef=useRef<HTMLAudioElement>(null);const pendingPlayback=useRef(false);const dragRef=useRef<{id:string;pointerX:number;start:number}|null>(null);
- const validClips=clips.filter((c): c is AudioClip => !!c && typeof c.id === "string" && c.blob instanceof Blob);
- const total=Math.max(8,...validClips.map(c=>c.start+Math.max(0,c.duration-c.trimStart-c.trimEnd)/c.speed+1));
- const scale=100*zoom;const timelineWidth=Math.max(1100,total*scale);const selectedClip=validClips.find(c=>c.id===selected);
- useEffect(()=>{if(!previewUrl)return;const player=audioRef.current;if(!player)return;player.src=previewUrl;player.load();if(pendingPlayback.current){pendingPlayback.current=false;void player.play().catch(e=>setError(e instanceof Error?"לא ניתן להשמיע את המיקס. לחצו על הפעל בנגן כדי לנסות שוב.":"לא ניתן להשמיע את המיקס."));}return()=>{player.pause();URL.revokeObjectURL(previewUrl)}},[previewUrl]);
- const add=async(blob:Blob,name:string,source:AudioClip["source"]="upload")=>{
-  try{const [duration,waveform]=await Promise.all([durationOf(blob),waveformOf(blob)]);const clip:AudioClip={id:freshId(),name,blob,start:validClips.length?Math.max(...validClips.map(c=>c.start+Math.max(0,c.duration-c.trimStart-c.trimEnd)/c.speed)):0,trimStart:0,trimEnd:0,duration,volume:1,speed:1,effect:"none",fadeIn:0,fadeOut:0,track:clips.length,waveform,source};setClips(v=>[...v,clip]);setSelected(clip.id);setError("");}
-  catch(e){setError(e instanceof Error?e.message:"לא ניתן לקרוא את קובץ השמע");}
- };
- const update=(id:string,p:Partial<AudioClip>)=>setClips(v=>v.filter((c): c is AudioClip => !!c && typeof c.id === "string").map(c=>c.id===id?{...c,...p}:c));
- const remove=(id:string)=>{setClips(v=>v.filter((c): c is AudioClip => !!c && typeof c.id === "string" && c.id!==id));if(selected===id)setSelected(null)};
- const upload=(e:React.ChangeEvent<HTMLInputElement>)=>{const files=Array.from(e.target.files||[]);files.forEach(f=>void add(f,f.name,"upload"));e.target.value="";};
- const addNarration=(t:typeof store.tracks[number])=>{void add(t.blob,t.title,"narration");setShowNarrations(false)};
- const generate=()=>run("music",async()=>{
-  setError("");const prompt='צור תכנית מוזיקלית למוזיקת רקע עבור קריינות. החזר JSON בלבד בפורמט {"tempo":90,"length":30,"notes":[{"instrument":"piano","note":60,"start":0,"duration":1,"velocity":45}]}. השתמש בכלים: '+instruments.join(", ")+'. עד 120 תווים. תיאור: '+brief;
-  try{const raw=await geminiTextCall(prompt,{currentApiKey:store.currentApiKey,savedApiKeys:store.savedApiKeys});const clean=raw.replace(/```json|```/g,"").trim();const json=clean.slice(clean.indexOf("{"),clean.lastIndexOf("}")+1);if(!json.startsWith("{"))throw new Error("Gemini לא החזיר תכנית מוזיקלית תקינה");
-   const plan=JSON.parse(json) as MusicPlan;if(!Array.isArray(plan.notes)||!plan.notes.length)throw new Error("Gemini לא החזיר תווים מוזיקליים");
-   plan.tempo=Math.max(50,Math.min(180,Number(plan.tempo)||90));plan.length=Math.max(8,Math.min(180,Number(plan.length)||30));
-   plan.notes=plan.notes.filter(n=>Number.isFinite(n.note)&&Number.isFinite(n.start)&&Number.isFinite(n.duration)&&n.duration>0).map(n=>({...n,note:Math.max(24,Math.min(108,Math.round(n.note))),start:Math.max(0,n.start),duration:Math.min(8,n.duration),velocity:Math.max(1,Math.min(127,Number(n.velocity)||45)),instrument:instruments.includes(n.instrument)?n.instrument:"piano"})).slice(0,240);
-   if(!plan.notes.length)throw new Error("Gemini לא החזיר תווים תקינים");const blob=await renderMusic(plan);await add(blob,"מוזיקת Gemini · WAV","music");return plan;
-  }catch(err){const msg=err instanceof Error?err.message:"שגיאה לא ידועה";console.error("[VoiceMaster][Music generation]",err);setError(msg);throw err;}
- },()=>{});
- const renderPreview=async(download=false)=>{if(!validClips.length)return;setBusy(true);setError("");pendingPlayback.current=!download;try{const mixed=await exportMix(validClips.map(c=>({...c,volume:c.volume*master})));const url=URL.createObjectURL(mixed);if(download){pendingPlayback.current=false;const a=document.createElement("a");a.href=url;a.download="voicemaster-edit.wav";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}else{setPreviewUrl(url);if(previewUrl===url){const player=audioRef.current;if(player){player.src=url;player.load();await player.play();pendingPlayback.current=false;}}}}catch(e){pendingPlayback.current=false;setError(e instanceof Error?e.message:"לא ניתן ליצור תצוגה מקדימה");}finally{setBusy(false);}};
- const addSfx=async(name:string)=>{try{setBusy(true);const blob=await createSoundEffect(name);await add(blob,name,"effect");}catch(e){setError(e instanceof Error?e.message:"לא ניתן ליצור אפקט");}finally{setBusy(false);}};
- const timeAt=(clientX:number)=>{const rect=timelineRef.current?.getBoundingClientRect();return rect?Math.max(0,(clientX-rect.left)/scale):0;};
- const cut=()=>{if(!selectedClip||cutStart===null||cutEnd===null){setError("בחרו קובץ וסמנו טווח על ציר הזמן לחיתוך.");return;}const a=Math.min(cutStart,cutEnd),b=Math.max(cutStart,cutEnd);if(b-a<.04){setError("סמנו טווח חיתוך רחב יותר.");return;}
-  const c=selectedClip,visibleStart=c.start,visibleEnd=c.start+Math.max(0,c.duration-c.trimStart-c.trimEnd)/c.speed;
-  const leftEnd=Math.max(visibleStart,Math.min(visibleEnd,a)),rightStart=Math.max(visibleStart,Math.min(visibleEnd,b));const pieces:AudioClip[]=[];
-  if(leftEnd-visibleStart>.04){const sourceEnd=Math.min(c.duration-c.trimEnd,c.trimStart+(leftEnd-c.start)*c.speed);pieces.push({...c,id:freshId(),name:c.name+" · חלק 1",trimEnd:Math.max(c.trimEnd,c.duration-sourceEnd)});}
-  if(visibleEnd-rightStart>.04){const sourceStart=Math.min(c.duration-c.trimEnd,c.trimStart+(rightStart-c.start)*c.speed);pieces.push({...c,id:freshId(),name:c.name+" · חלק 2",start:rightStart,trimStart:Math.max(c.trimStart,sourceStart)});}
-  if(pieces.length<2){setError("טווח החיתוך צריך להיות בתוך הקובץ הנבחר ולהשאיר שני חלקים.");return;}
-  setClips(v=>v.filter((x): x is AudioClip => !!x && typeof x.id === "string").flatMap(x=>x.id===c.id?pieces:x));setSelected(pieces[0].id);setCutStart(null);setCutEnd(null);setCutMode(false);setError("");
- };
- const startDrag=(e:React.MouseEvent<HTMLDivElement>,c:AudioClip)=>{if(cutMode)return;e.preventDefault();setSelected(c.id);dragRef.current={id:c.id,pointerX:e.clientX,start:c.start};const move=(ev:MouseEvent)=>{if(!dragRef.current)return;const delta=(ev.clientX-dragRef.current.pointerX)/scale;setClips(v=>v.filter((x): x is AudioClip => !!x && typeof x.id === "string").map(x=>x.id===dragRef.current!.id?{...x,start:Math.max(0,dragRef.current!.start+delta)}:x));};const up=()=>{dragRef.current=null;window.removeEventListener("mousemove",move);window.removeEventListener("mouseup",up);};window.addEventListener("mousemove",move);window.addEventListener("mouseup",up);};
- const beginCut=(e:React.MouseEvent<HTMLDivElement>)=>{if(!cutMode)return;const t=timeAt(e.clientX);setCutStart(t);setCutEnd(t);const move=(ev:MouseEvent)=>setCutEnd(timeAt(ev.clientX));const up=()=>{window.removeEventListener("mousemove",move);window.removeEventListener("mouseup",up);};window.addEventListener("mousemove",move);window.addEventListener("mouseup",up);};
- const Waveform=({clip}:{clip:AudioClip})=><svg viewBox="0 0 600 44" preserveAspectRatio="none" className="pointer-events-none mt-1 h-10 w-full opacity-95"><line x1="0" y1="22" x2="600" y2="22" stroke="rgba(255,255,255,.25)" strokeWidth=".8"/>{(clip.waveform||[]).map((v,i)=>{const peak=Math.max(1.2,v*20),x=i*600/Math.max(1,clip.waveform.length);return <rect key={i} x={x} y={22-peak} width={Math.max(.8,600/Math.max(1,clip.waveform.length)-.7)} height={peak*2} rx=".45" fill={clip.source==="music"?"#70c7ed":clip.source==="narration"?"#65d6a2":clip.source==="effect"?"#f58c9a":"#b39cf8"}/>})}</svg>;
- const clipFiles=useMemo(()=>validClips.map((c,i)=>({...c,displayIndex:i+1})),[validClips]);
- return <section className="mx-auto max-w-[1500px] space-y-5">
- <div><p className="text-xs font-bold uppercase tracking-[.18em] text-brand">Audio Studio</p><h1 className="font-display text-3xl font-black text-ink">סטודיו עריכת אודיו</h1><p className="mt-2 text-sm text-mute">עורך רב־ערוצי: גרירה, חיתוך, גלי קול, אפקטים, השמעה וייצוא WAV.</p></div>
- <div className="card rounded-[2rem] p-3 sm:p-5">
-  <div className="flex flex-wrap gap-2">
-   <label className="btn btn-outline cursor-pointer"><Upload size={16}/>הוסף מהמחשב<input hidden type="file" accept="audio/*" multiple onChange={upload}/></label>
-   <div className="relative"><button type="button" onClick={()=>setShowNarrations(v=>!v)} className="btn btn-outline"><Plus size={16}/>הוסף מהקריינויות</button>{showNarrations&&<div className="absolute start-0 top-full z-40 mt-2 max-h-72 w-80 overflow-auto rounded-2xl border border-line bg-surface p-2 shadow-xl">{store.tracks.filter(t=>!!t&&t.kind==="narration").length?store.tracks.filter(t=>!!t&&t.kind==="narration").map(t=><button key={t.id} onClick={()=>addNarration(t)} className="block w-full rounded-xl p-3 text-start text-sm hover:bg-soft"><b>{t.title}</b><span className="block text-xs text-mute">הוספה לציר הזמן</span></button>):<p className="p-3 text-sm text-mute">לא נמצאו קריינויות שמורות בחשבון.</p>}</div>}</div>
-   <button onClick={()=>void renderPreview(false)} disabled={!clips.length||busy} className="btn btn-outline"><Play size={16}/>{busy?"מעבד...":"השמעה / רענון תצוגה"}</button>
-   <button onClick={()=>void renderPreview(true)} disabled={!clips.length||busy} className="btn btn-primary"><Download size={16}/>הורדת מיקס WAV</button>
-   <button onClick={()=>{setCutMode(v=>!v);setCutStart(null);setCutEnd(null)}} disabled={!selectedClip} className={cutMode?"btn btn-primary":"btn btn-outline"}><Scissors size={16}/>{cutMode?"ביטול כלי חיתוך":"כלי חיתוך"}</button>
-  </div>
-  {previewUrl&&<div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-soft/50 p-3"><AudioLines size={19} className="text-brand"/><span className="text-sm font-bold text-ink">תצוגה מקדימה של כל המיקס</span><audio ref={audioRef} src={previewUrl} controls className="min-w-[230px] flex-1"/></div>}
-  <div className="mt-4 grid gap-4 xl:grid-cols-[250px_minmax(0,1fr)]">
-   <aside className="rounded-2xl border border-line bg-soft/40 p-3">
-    <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-lg font-black">קבצים</h2><span className="rounded-full bg-brand/10 px-2 py-1 text-xs font-bold text-brand">{clips.length}</span></div>
-    <p className="mb-3 text-xs leading-5 text-mute">לחיצה שמאלית לבחירה · לחיצה ימנית להסרה. לאחר חיתוך, כל חלק מופיע כקובץ נפרד.</p>
-    <div className="space-y-2">{clipFiles.map(c=><button key={c.id} onClick={()=>setSelected(c.id)} onContextMenu={e=>{e.preventDefault();if(window.confirm('להסיר את "'+c.name+'"?'))remove(c.id)}} className={"w-full rounded-xl border p-3 text-start transition "+(selected===c.id?"border-brand bg-brand/10 shadow-sm":"border-line bg-surface hover:border-brand/50")}><div className="flex items-start gap-2"><Music2 size={16} className="mt-0.5 shrink-0 text-brand"/><div className="min-w-0 flex-1"><div className="break-words text-sm font-bold text-ink">{c.displayIndex}. {c.name}</div><div className="mt-1 text-[11px] text-mute">{effectTitles[c.source||"upload"]||"קובץ"} · {(Math.max(0,c.duration-c.trimStart-c.trimEnd)/c.speed).toFixed(1)} שנ׳</div></div></div></button>)}</div>
-    <div className="mt-4 border-t border-line pt-4"><h3 className="mb-2 flex items-center gap-2 text-sm font-black"><WandSparkles size={15}/>הוסף אפקט כקובץ עצמאי</h3><div className="grid grid-cols-2 gap-1.5">{standaloneEffects.map(name=><button key={name} disabled={busy} onClick={()=>void addSfx(name)} className="rounded-lg border border-line bg-surface px-2 py-2 text-xs font-bold hover:border-brand disabled:opacity-50">＋ {name}</button>)}</div></div>
-   </aside>
-   <div className="min-w-0">
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div className="text-xs text-mute">{cutMode?"גררו על ציר הזמן לסימון הטווח להסרה":"גררו קובץ לשינוי המיקום שלו"}</div><div className="flex items-center gap-2"><span className="text-xs text-mute">זום</span><input aria-label="זום ציר הזמן" type="range" min=".5" max="3" step=".1" value={zoom} onChange={e=>setZoom(+e.target.value)} className="w-24"/></div></div>
-    <div className="overflow-auto rounded-2xl border border-[#374151] bg-[#151a22]">
-     <div className="relative min-h-[340px]" style={{width:timelineWidth,minWidth:"100%"}}>
-      <div className="sticky top-0 z-10 flex h-8 items-center border-b border-white/15 bg-[#202733] text-[10px] text-white/65" style={{backgroundImage:"repeating-linear-gradient(to right,rgba(255,255,255,.12) 0,rgba(255,255,255,.12) 1px,transparent 1px,transparent "+scale+"px)"}}>{Array.from({length:Math.ceil(total)+1},(_,i)=><span key={i} className="absolute -translate-x-1/2" style={{left:i*scale}}>{i}s</span>)}</div>
-      <div ref={timelineRef} onMouseDown={beginCut} className="relative" style={{height:Math.max(300,clips.length*78+60),backgroundImage:"repeating-linear-gradient(to right,rgba(255,255,255,.09) 0,rgba(255,255,255,.09) 1px,transparent 1px,transparent "+scale+"px),repeating-linear-gradient(to bottom,rgba(255,255,255,.06) 0,rgba(255,255,255,.06) 1px,transparent 1px,transparent 76px)"}}>
-       {validClips.map((c,i)=>{const visible=Math.max(.03,c.duration-c.trimStart-c.trimEnd)/c.speed;const left=c.start*scale,width=Math.max(38,visible*scale);return <div key={c.id} onMouseDown={e=>startDrag(e,c)} onClick={()=>setSelected(c.id)} onContextMenu={e=>{e.preventDefault();if(window.confirm('להסיר את "'+c.name+'"?'))remove(c.id)}} className={"absolute select-none overflow-hidden rounded-lg border px-2 py-1 text-white shadow-lg "+(selected===c.id?"border-sky-300 bg-sky-950/90 ring-1 ring-sky-300/60":"border-white/20 bg-slate-800/95")} style={{left,width,top:8+i*76,height:64,cursor:cutMode?"crosshair":"grab"}}><div className="flex items-center justify-between gap-2"><span className="truncate text-[11px] font-bold">{c.name}</span><span className="shrink-0 text-[9px] text-white/60">{c.effect!=="none"?c.effect:""}</span></div><Waveform clip={c}/><div className="text-[9px] text-white/60">{c.start.toFixed(1)}s · {Math.round(c.volume*100)}%</div></div>})}
-       {cutMode&&cutStart!==null&&cutEnd!==null&&<div className="pointer-events-none absolute inset-y-0 z-20 border-x-2 border-amber-300 bg-amber-300/20" style={{left:Math.min(cutStart,cutEnd)*scale,width:Math.max(2,Math.abs(cutEnd-cutStart)*scale)}}/>}
-      </div>
-     </div>
-    </div>
-    {cutMode&&<div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3"><Scissors size={17}/><span className="flex-1 text-sm">{cutStart!==null&&cutEnd!==null?"טווח מסומן: "+Math.min(cutStart,cutEnd).toFixed(2)+"s – "+Math.max(cutStart,cutEnd).toFixed(2)+"s":"לחצו וגררו על ציר הזמן לסימון הטווח"}</span><button onClick={cut} disabled={cutStart===null||cutEnd===null||!selectedClip} className="btn btn-primary">חתוך והסר את הטווח</button></div>}
-   {selectedClip&&<div className="mt-3 w-full rounded-2xl border border-line bg-surface/70 p-3 shadow-sm"><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><SlidersHorizontal className="text-brand"/><h2 className="font-display text-base font-black">הגדרות הקובץ הנבחר</h2></div><button onClick={()=>remove(selectedClip.id)} className="btn btn-outline text-danger"><Trash2 size={16}/>הסר קובץ</button></div><div className="grid grid-cols-2 gap-x-4 gap-y-2 lg:grid-cols-4">
- <label className="label !mb-0 text-xs">מיקום: {selectedClip.start.toFixed(2)} שנ׳<input type="range" min="0" max={Math.max(60,total+30)} step=".05" value={selectedClip.start} onChange={e=>update(selectedClip.id,{start:+e.target.value})} className="w-full"/></label>
- <label className="label">חיתוך התחלה: {selectedClip.trimStart.toFixed(2)} שנ׳<input type="range" min="0" max={Math.max(0,selectedClip.duration-selectedClip.trimEnd-.05)} step=".05" value={selectedClip.trimStart} onChange={e=>update(selectedClip.id,{trimStart:+e.target.value})} className="w-full"/></label>
- <label className="label">חיתוך סוף: {selectedClip.trimEnd.toFixed(2)} שנ׳<input type="range" min="0" max={Math.max(0,selectedClip.duration-selectedClip.trimStart-.05)} step=".05" value={selectedClip.trimEnd} onChange={e=>update(selectedClip.id,{trimEnd:+e.target.value})} className="w-full"/></label>
- <label className="label">Fade In<input type="range" min="0" max="5" step=".05" value={selectedClip.fadeIn} onChange={e=>update(selectedClip.id,{fadeIn:+e.target.value})} className="w-full"/></label>
- <label className="label">Fade Out<input type="range" min="0" max="5" step=".05" value={selectedClip.fadeOut} onChange={e=>update(selectedClip.id,{fadeOut:+e.target.value})} className="w-full"/></label>
- <label className="label">עוצמה: {Math.round(selectedClip.volume*100)}%<input type="range" min="0" max="1.5" step=".01" value={selectedClip.volume} onChange={e=>update(selectedClip.id,{volume:+e.target.value})} className="w-full"/></label>
- <label className="label">מהירות: {selectedClip.speed.toFixed(2)}×<input type="range" min=".5" max="2" step=".01" value={selectedClip.speed} onChange={e=>update(selectedClip.id,{speed:+e.target.value})} className="w-full"/></label>
- <label className="label">אפקט לקובץ (33 סוגים)<select value={selectedClip.effect} onChange={e=>update(selectedClip.id,{effect:e.target.value as ClipEffect})} className="field w-full text-xs">{EFFECTS.map(e=><option key={e.value} value={e.value}>{e.label}</option>)}</select></label>
- </div><p className="mt-2 text-[10px] text-mute">השינויים יישמעו בהשמעה וייכללו בייצוא ה־WAV.</p></div>}
-  </div>
-  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4"><Volume2 size={17}/><span className="text-xs text-mute">עוצמת מיקס</span><input aria-label="עוצמת מיקס" type="range" min="0" max="1.5" step=".01" value={master} onChange={e=>setMaster(+e.target.value)} className="w-40"/><span className="text-xs font-bold text-ink">{Math.round(master*100)}%</span></div>
- </div>
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Circle, TriangleAlert, Copy, Download, FolderOpen, Loader2, Magnet, Maximize2, MousePointer2, Pause, PanelLeft, Pencil, Play, Plus, Redo2, Repeat, Scissors, SkipBack, SplitSquareHorizontal, Square, Trash2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
+import * as studio from "../lib/studio/store";
+import { useStudio } from "../lib/studio/store";
+import { projectEnd, type Project } from "../lib/studio/types";
+import { keepRange } from "../lib/studio/edits";
+import * as player from "../lib/studio/player";
+import { startRecording, type Recording } from "../lib/studio/recorder";
+import { useToast } from "../lib/ToastContext";
+import { errorMessage } from "../lib/useAiAction";
+import Timeline, { clampZoom } from "../components/studio/Timeline";
+import Inspector from "../components/studio/Inspector";
+import AddPanel from "../components/studio/AddPanel";
+import ExportDialog from "../components/studio/ExportDialog";
+import { Menu, formatTime } from "../components/ui";
 
- <div className="card rounded-[2rem] p-5 sm:p-7"><div className="mb-4 flex items-center gap-2"><Sparkles className="text-brand"/><h2 className="font-display text-xl font-black">יצירת מוזיקת רקע עם Gemini</h2></div><textarea value={brief} onChange={e=>setBrief(e.target.value)} className="field min-h-24 w-full" placeholder="תארו את המוזיקה..."/><div className="mt-3 flex flex-wrap gap-2">{instruments.map(x=><span key={x} className="rounded-full bg-soft px-3 py-1 text-xs text-mute">{x}</span>)}</div><button onClick={generate} disabled={loadingKey==="music"} className="btn btn-primary mt-4"><Sparkles size={16}/>{loadingKey==="music"?"Gemini יוצר...":"צור מוזיקת רקע והוסף לציר הזמן"}</button>{error&&<div className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700"><b>שגיאה:</b> {error}</div>}</div>
- </div>
- </section>;
+const Divider = () => <span className="mx-0.5 h-6 w-px shrink-0 bg-line" />;
+
+export default function AudioEditor() {
+  const { ready, project, tool, snap, zoom, canUndo, canRedo, save, busy, selection, range } = useStudio(), status = player.usePlayback(), showToast = useToast();
+  const [panel, setPanel] = useState<"add" | "edit" | null>(() => (window.innerWidth >= 1024 ? (studio.getStudio().project.clips.length ? "edit" : "add") : null));
+  const [exporting, setExporting] = useState(false), [recording, setRecording] = useState(false), [loading, setLoading] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const clock = useRef<HTMLSpanElement>(null), meter = useRef<HTMLDivElement>(null), mic = useRef<{ recorder: Recording; at: number; lead: number; trackId?: string } | null>(null), workspace = useRef<HTMLDivElement>(null);
+
+  const attempt = useCallback(async (action: () => unknown) => { try { return await action(); } catch (error) { showToast(errorMessage(error)); } }, [showToast]);
+
+  useEffect(() => {
+    const data = new Float32Array(1024);
+    return player.onPlayhead((time) => {
+      if (clock.current) clock.current.textContent = formatTime(time, true);
+      const node = player.meters()?.meter;
+      let peak = 0;
+      if (node) { node.getFloatTimeDomainData(data); for (const v of data) peak = Math.max(peak, Math.abs(v)); }
+      if (meter.current) meter.current.style.transform = `scaleX(${peak > 0 ? Math.min(1, Math.max(0, (20 * Math.log10(peak) + 48) / 48)) : 0})`;
+    });
+  }, []);
+  // יציאה מהעמוד באמצע הקלטה משחררת את המיקרופון; ההשמעה עצמה יכולה להימשך.
+  useEffect(() => () => { if (mic.current) { mic.current.recorder.cancel(); mic.current = null; player.stop(); } }, []);
+
+  const addFiles = useCallback(async (files: File[], at?: { start: number; trackId?: string }) => {
+    let start = at?.start;
+    for (const file of files) {
+      setLoading(file.name);
+      await attempt(async () => {
+        const clip = await studio.addAudio({ blob: file, name: file.name.replace(/\.[^.]+$/, ""), kind: "upload" }, { start, trackId: at?.trackId });
+        if (start !== undefined) start = clip.start + clip.length;
+      });
+    }
+    setLoading(null);
+  }, [attempt]);
+
+  const finishRecording = useCallback(async () => {
+    const active = mic.current;
+    if (!active) return;
+    mic.current = null; setRecording(false); player.stop();
+    await attempt(async () => {
+      const { blob, duration } = await active.recorder.stop();
+      if (duration - active.lead < 0.15) throw new Error("ההקלטה קצרה מדי.");
+      await studio.addAudio({ blob, name: `הקלטה ${new Date().toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}`, kind: "recording" }, { start: active.at, offset: active.lead, trackId: active.trackId, label: "הקלטה" });
+      player.seek(active.at);
+    });
+  }, [attempt]);
+  const record = useCallback(async () => {
+    if (mic.current) return finishRecording();
+    await attempt(async () => {
+      player.stop();
+      const { project: p, selectedTrack } = studio.getStudio(), at = player.playhead(), target = p.tracks.find((t) => t.id === selectedTrack && t.role === "voice");
+      const recorder = await startRecording(), began = performance.now();
+      try { await player.play(at, { openEnded: true }); } catch (error) { recorder.cancel(); throw error; }
+      // מה שנקלט לפני שההשמעה התחילה מדולג, כדי שההקלטה תשב בדיוק במקומה.
+      mic.current = { recorder, at, lead: (performance.now() - began) / 1000 + 0.06, trackId: target?.id };
+      setRecording(true);
+    });
+  }, [attempt, finishRecording]);
+
+  const togglePlay = useCallback(() => { if (mic.current) void finishRecording(); else void attempt(() => player.toggle()); }, [attempt, finishRecording]);
+  const fit = () => { const end = projectEnd(project), width = (workspace.current?.querySelector(".overflow-auto")?.clientWidth ?? 900) - 180; if (end) studio.setStudio({ zoom: clampZoom(width / (end * 1.04)) }); };
+  const toggleLoop = useCallback(() => {
+    const s = studio.getStudio(), end = projectEnd(s.project), area = s.range ?? (s.selection.length ? { start: Math.min(...studio.selectedClips().map((c) => c.start)), end: Math.max(...studio.selectedClips().map((c) => c.start + c.length / c.speed)) } : { start: 0, end });
+    if (s.project.loop || area.end - area.start > 0.05) studio.commit("לולאה", (p) => ({ ...p, loop: p.loop ? null : { start: area.start, end: area.end } }));
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement, typing = target.closest("textarea, select, [contenteditable=true]") || (target instanceof HTMLInputElement && target.type !== "range");
+      if (typing || document.querySelector("dialog[open]")) return;
+      const s = studio.getStudio(), mod = e.ctrlKey || e.metaKey, done = () => e.preventDefault();
+      if (mod) {
+        if (e.code === "KeyZ") { done(); if (e.shiftKey) studio.redo(); else studio.undo(); }
+        else if (e.code === "KeyY") { done(); studio.redo(); }
+        else if (e.code === "KeyC" && s.selection.length) { done(); studio.copy(); }
+        else if (e.code === "KeyX" && s.selection.length) { done(); studio.copy(); studio.removeSelected(); }
+        else if (e.code === "KeyV" && s.clipboard.length) { done(); void attempt(() => studio.paste(player.playhead())); }
+        else if (e.code === "KeyD" && s.selection.length) { done(); void attempt(() => studio.duplicate()); }
+        else if (e.code === "KeyA") { done(); studio.select(s.project.clips.map((c) => c.id)); }
+        return;
+      }
+      if (e.altKey) return;
+      switch (e.code) {
+        case "Space": if (target instanceof HTMLButtonElement && target.matches(":focus-visible")) return; done(); togglePlay(); break;
+        case "KeyV": studio.setStudio({ tool: "select" }); break;
+        case "KeyC": studio.setStudio({ tool: "razor" }); break;
+        case "KeyS": studio.split(player.playhead()); break;
+        case "KeyL": toggleLoop(); break;
+        case "KeyR": void record(); break;
+        case "KeyM": if (s.selection.length) studio.updateClips(s.selection, (c) => ({ muted: !c.muted }), "השתקת קליפ"); break;
+        case "Delete": case "Backspace": done(); studio.removeSelected(e.shiftKey); break;
+        case "Home": done(); player.seek(0); break;
+        case "End": done(); player.seek(projectEnd(s.project)); break;
+        case "ArrowLeft": case "ArrowRight": if (target instanceof HTMLInputElement) return; done(); player.seek(player.playhead() + (e.code === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 5 : 0.5)); break;
+        case "Equal": case "NumpadAdd": studio.setStudio({ zoom: clampZoom(s.zoom * 1.4) }); break;
+        case "Minus": case "NumpadSubtract": studio.setStudio({ zoom: clampZoom(s.zoom / 1.4) }); break;
+        case "Escape": studio.setStudio({ selection: [], range: null, tool: "select" }); break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [attempt, togglePlay, toggleLoop, record]);
+
+  const loadProjects = () => void attempt(async () => setProjects(await studio.listProjects()));
+  const rename = () => { const name = window.prompt("שם הפרויקט", project.name); if (name) studio.renameProject(name); };
+  if (!ready) return <div className="flex flex-1 items-center justify-center"><Loader2 className="animate-spin text-brand" /></div>;
+  const playing = status !== "stopped", hasClips = project.clips.length > 0;
+
+  return (
+    <div ref={workspace} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-1 border-b border-line bg-surface px-2 py-1.5">
+        <Menu className="w-72" button={(p) => <button {...p} onClick={() => { loadProjects(); p.onClick(); }} className="flex min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-bold text-ink hover:bg-soft"><span className="max-w-44 truncate">{project.name}</span><ChevronDown size={15} className="shrink-0 text-mute" /></button>}>
+          <button className="menu-item" onClick={() => void attempt(() => studio.createProject())}><Plus size={16} />פרויקט חדש</button>
+          <button className="menu-item" onClick={rename}><Pencil size={16} />שינוי שם</button>
+          <button className="menu-item" onClick={() => void attempt(studio.duplicateProject)}><Copy size={16} />שכפול</button>
+          <button className="menu-item !text-danger" onClick={() => { if (window.confirm(`למחוק את הפרויקט "${project.name}"? אי אפשר לבטל את המחיקה.`)) { player.stop(); void attempt(() => studio.removeProject(project.id)); } }}><Trash2 size={16} />מחיקה</button>
+          {projects && projects.some((p) => p.id !== project.id) && <div className="scroll-thin mt-1 max-h-60 overflow-y-auto border-t border-line pt-1">{projects.filter((p) => p.id !== project.id).map((p) => <button key={p.id} className="menu-item" onClick={() => { player.stop(); void attempt(() => studio.openProject(p.id)); }}><FolderOpen size={16} className="shrink-0 text-mute" /><span className="min-w-0 flex-1 truncate">{p.name}</span><span className="text-xs tabular-nums text-mute">{formatTime(projectEnd(p))}</span></button>)}</div>}
+        </Menu>
+        <span className={`flex items-center gap-1 text-xs ${save === "error" ? "text-danger" : "text-mute"}`} role="status">{save === "saving" ? <Loader2 size={13} className="animate-spin" /> : save === "saved" ? <Check size={13} /> : <TriangleAlert size={13} />}<span className="hidden sm:inline">{save === "saving" ? "שומר" : save === "saved" ? "נשמר" : "השמירה נכשלה"}</span></span>
+        <span className="flex-1 truncate px-2 text-center text-xs text-mute">{busy ?? (loading && `טוען ${loading}`)}</span>
+        <button className="btn-icon" disabled={!canUndo} onClick={() => studio.undo()} title={canUndo ? `ביטול: ${canUndo} (Ctrl+Z)` : "ביטול"} aria-label="ביטול פעולה"><Undo2 size={18} /></button>
+        <button className="btn-icon" disabled={!canRedo} onClick={() => studio.redo()} title={canRedo ? `ביצוע חוזר: ${canRedo}` : "ביצוע חוזר"} aria-label="ביצוע חוזר"><Redo2 size={18} /></button>
+        <button className="btn btn-primary !min-h-9 !px-3" disabled={!hasClips} onClick={() => { player.stop(); setExporting(true); }}><Download size={16} />ייצוא</button>
+        <button className="btn-icon" aria-pressed={panel !== null} onClick={() => setPanel(panel ? null : hasClips ? "edit" : "add")} title="פאנל הוספה ועריכה" aria-label="פאנל הוספה ועריכה"><PanelLeft size={18} /></button>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Timeline onPick={() => setPanel((p) => (p === null || window.innerWidth < 1024 ? p : "edit"))} onFiles={(files, at) => void addFiles(files, at)} />
+          <div dir="ltr" className="scroll-thin flex shrink-0 items-center gap-1 overflow-x-auto border-t border-line bg-surface px-2 py-2">
+            <button className="btn-icon" onClick={() => player.seek(0)} title="להתחלה (Home)" aria-label="להתחלה"><SkipBack size={18} /></button>
+            <button className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand text-onbrand hover:bg-brand/90 disabled:opacity-40" disabled={!hasClips && !recording} onClick={togglePlay} title="נגינה ועצירה (רווח)" aria-label={playing ? "עצירה" : "נגינה"}>{status === "loading" ? <Loader2 size={20} className="animate-spin" /> : playing ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}</button>
+            <button className={`btn-icon ${recording ? "!bg-danger !text-bg" : "!text-danger"}`} onClick={() => void record()} title="הקלטה מהמיקרופון (R)" aria-label={recording ? "סיום הקלטה" : "הקלטה"}>{recording ? <Square size={16} /> : <Circle size={17} fill="currentColor" />}</button>
+            <button className="btn-icon" aria-pressed={!!project.loop} onClick={toggleLoop} title="לולאה על הטווח או הבחירה (L)" aria-label="לולאה"><Repeat size={17} /></button>
+            <div className="mx-2 shrink-0"><span ref={clock} className="block w-[84px] text-lg font-bold leading-5 tabular-nums text-ink" data-testid="clock">00:00.00</span><div className="mt-1 h-1 overflow-hidden rounded-full bg-line" title="עוצמת המאסטר"><div ref={meter} className="h-full origin-left bg-ok" style={{ transform: "scaleX(0)" }} /></div></div>
+            <Divider />
+            <button className="btn-icon" aria-pressed={tool === "select"} onClick={() => studio.setStudio({ tool: "select" })} title="בחירה והזזה (V)" aria-label="כלי בחירה"><MousePointer2 size={17} /></button>
+            <button className="btn-icon" aria-pressed={tool === "razor"} onClick={() => studio.setStudio({ tool: "razor" })} title="חיתוך בלחיצה (C)" aria-label="כלי חיתוך"><Scissors size={17} /></button>
+            <button className="btn-icon" disabled={!hasClips} onClick={() => { if (!studio.split(player.playhead())) showToast("הסמן אינו נמצא על קליפ"); }} title="פיצול בסמן (S)" aria-label="פיצול בסמן"><SplitSquareHorizontal size={17} /></button>
+            <button className="btn-icon" disabled={!selection.length && !range} onClick={(e) => studio.removeSelected(e.shiftKey)} title="מחיקה (Delete). עם Shift: גם צמצום הרווח" aria-label="מחיקה"><Trash2 size={17} /></button>
+            {range && <><button dir="rtl" className="btn btn-quiet !min-h-9 shrink-0 !px-2.5 text-xs" onClick={() => studio.removeSelected(true)}>מחיקה וצמצום</button><button dir="rtl" className="btn btn-quiet !min-h-9 shrink-0 !px-2.5 text-xs" onClick={() => { studio.commit("חיתוך לטווח", (p) => keepRange(p, range.start, range.end)); studio.setStudio({ range: null }); player.seek(0); }}>השארת הטווח בלבד</button></>}
+            <Divider />
+            <button className="btn-icon" aria-pressed={snap} onClick={() => studio.setStudio({ snap: !snap })} title="הצמדה לקצוות ולרשת" aria-label="הצמדה"><Magnet size={17} /></button>
+            <button className="btn-icon" onClick={() => studio.setStudio({ zoom: clampZoom(zoom / 1.4) })} title="התרחקות (-)" aria-label="התרחקות"><ZoomOut size={17} /></button>
+            <button className="btn-icon" onClick={() => studio.setStudio({ zoom: clampZoom(zoom * 1.4) })} title="התקרבות (+)" aria-label="התקרבות"><ZoomIn size={17} /></button>
+            <button className="btn-icon" disabled={!hasClips} onClick={fit} title="הצגת כל הפרויקט" aria-label="הצגת כל הפרויקט"><Maximize2 size={16} /></button>
+          </div>
+        </div>
+        {panel && (
+          <aside className="fixed inset-x-0 bottom-[60px] z-30 flex max-h-[60dvh] flex-col rounded-t-2xl border-t border-line bg-surface shadow-2xl lg:static lg:max-h-none lg:w-72 lg:rounded-none lg:border-s lg:border-t-0 lg:shadow-none" aria-label="הוספה ועריכה">
+            <div className="flex items-center gap-2 border-b border-line p-2"><div className="segmented flex-1"><button className="flex-1" aria-pressed={panel === "add"} onClick={() => setPanel("add")}>הוספה</button><button className="flex-1" aria-pressed={panel === "edit"} onClick={() => setPanel("edit")}>עריכה</button></div><button className="btn-icon lg:hidden" onClick={() => setPanel(null)} aria-label="סגירת הפאנל"><X size={18} /></button></div>
+            <div className="scroll-thin flex-1 overflow-y-auto p-4">{panel === "add" ? <AddPanel onFiles={(files) => void addFiles(files)} /> : <Inspector />}</div>
+          </aside>
+        )}
+      </div>
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
+    </div>
+  );
 }
