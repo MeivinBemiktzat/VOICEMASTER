@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-export type User = { userId: string; username: string; role: "user" | "admin"; avatarUrl?: string };
+export type User = { userId: string; username: string; role: "user" | "admin"; avatarUrl?: string; /** מחובר לחשבון Google */ google?: boolean };
 
 interface AuthValue {
   user: User | null;

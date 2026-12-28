@@ -32,7 +32,7 @@ export function findControl(ref: string, path: string): HTMLElement {
   if (isSecret(el)) throw new Error("אינני נוגע בסיסמאות ובמפתחות. הדרך את המשתמש ב-show_guide.");
   return el;
 }
-const RISKY = /מחיק|מחק|למחוק|הסר[הת]|ניקוי|לנקות|התנתק|איפוס|שליחה|שלח|פרסום|פרסם|חסימ|הרשמה|מחליף/;
+const RISKY = /מחיק|מחק|למחוק|הסר[הת]|ניקוי|לנקות|התנתק|איפוס|שליחה|שלח|פרסום|פרסם|חסימ|הרשמה|מחליף|Google/;
 /** תיאור של פעולה שאי אפשר לבטל או שיוצאת החוצה, כדי לבקש עליה אישור. null = אפשר לבצע. */
 export function riskOf(el: HTMLElement, path: string): string | null {
   const name = nameOf(el);

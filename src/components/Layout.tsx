@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AudioLines, Bell, Bot, CloudOff, Home, Info, Library, Loader2, LogIn, LogOut, Mail, Menu as MenuIcon, Mic, Moon, Music, Podcast, Settings, ShieldCheck, Sun, type LucideIcon } from "lucide-react";
 import { useDarkMode } from "../hooks/useDarkMode";
@@ -7,7 +7,8 @@ import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
 import { openStudio } from "../lib/studio/store";
 import { stop as stopPlayback } from "../lib/studio/player";
-import AgentPanel from "./AgentPanel";
+import { AgentBridge, AgentStatus } from "./AgentStatus";
+import { useGoogleResult } from "./Google";
 import GuideOverlay from "./GuideOverlay";
 import { Menu } from "./ui";
 
@@ -30,20 +31,17 @@ export default function Layout() {
   const { user, logout, unavailable } = useAuth();
   const { ownerId } = useAppStore();
   const showToast = useToast(), navigate = useNavigate(), { pathname } = useLocation();
-  const [agentOpen, setAgentOpen] = useState(false), [agentUsed, setAgentUsed] = useState(false);
-  const studio = pathname === "/editor";
+  // האולפן והשיחה ממלאים את כל גובה המסך.
+  const studio = pathname === "/editor", chat = pathname === "/agent", full = studio || chat;
+  useGoogleResult();
 
   useEffect(() => { if (ownerId) void openStudio(ownerId); }, [ownerId]);
-  useEffect(() => { if (agentOpen) setAgentUsed(true); }, [agentOpen]);
-  useEffect(() => { if (!studio) window.scrollTo(0, 0); }, [pathname, studio]);
+  useEffect(() => { if (!full) window.scrollTo(0, 0); }, [pathname, full]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.code === "KeyJ") { e.preventDefault(); setAgentOpen((o) => !o); } };
-    const onOpen = () => setAgentOpen(true);
-    // במסך צר הפאנל מכסה הכול, ולכן הוא נסגר כשהסוכן מראה משהו באתר. המשימה עצמה ממשיכה.
-    const onTuck = () => { if (window.innerWidth < 1024) setAgentOpen(false); };
-    window.addEventListener("keydown", onKey); window.addEventListener("voicemaster:agent", onOpen); window.addEventListener("voicemaster:agent-tuck", onTuck);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("voicemaster:agent", onOpen); window.removeEventListener("voicemaster:agent-tuck", onTuck); };
-  }, []);
+    const open = () => navigate("/agent"), onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.code === "KeyJ") { e.preventDefault(); open(); } };
+    window.addEventListener("keydown", onKey); window.addEventListener("voicemaster:agent", open);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("voicemaster:agent", open); };
+  }, [navigate]);
 
   const signOut = async () => {
     try { stopPlayback(); await logout(); navigate("/"); } catch (error) { showToast(error instanceof Error ? error.message : "לא ניתן להתנתק כרגע"); }
@@ -77,10 +75,10 @@ export default function Layout() {
           <img src="/voicemaster-logo.png" alt="" className="h-9 w-11 object-contain" />
           {!studio && <span className="font-display text-xl text-ink" dir="ltr">VoiceMaster</span>}
         </Link>
-        <button onClick={() => setAgentOpen((o) => !o)} aria-pressed={agentOpen} data-guide="nav.agent" title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי"
-          className={`mb-4 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold ${studio ? "justify-center" : ""} ${agentOpen ? "bg-soft text-ink" : "bg-brand text-onbrand hover:bg-brand/90"}`}>
+        <NavLink to="/agent" data-guide="nav.agent" title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי"
+          className={`mb-4 flex items-center gap-3 rounded-lg bg-brand px-3 py-2.5 text-sm font-bold text-onbrand hover:bg-brand/90 ${studio ? "justify-center" : ""}`}>
           <Bot size={19} className="shrink-0" />{!studio && "הסוכן האישי"}
-        </button>
+        </NavLink>
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
           <nav className="space-y-1" aria-label="כלי העבודה">{WORK.map(navItem)}</nav>
           <nav className="mt-4 space-y-1 border-t border-line pt-4" aria-label="מידע">{MORE.map(navItem)}</nav>
@@ -92,10 +90,10 @@ export default function Layout() {
         )}>{accountItems}</Menu>
       </aside>
 
-      <div className={`flex min-w-0 flex-1 flex-col ${studio ? "h-dvh" : ""}`}>
+      <div className={`flex min-w-0 flex-1 flex-col ${full ? "h-dvh" : ""}`}>
         <header className="sticky top-0 z-40 flex items-center gap-1 border-b border-line bg-surface px-3 py-2 lg:hidden">
           <Link to="/" className="flex min-w-0 flex-1 items-center gap-2"><img src="/voicemaster-logo.png" alt="" className="h-8 w-10 object-contain" /><span className="truncate font-display text-lg text-ink" dir="ltr">VoiceMaster</span></Link>
-          <button className="btn btn-primary !min-h-9 !px-3" data-guide="nav.agent" onClick={() => setAgentOpen(true)}><Bot size={17} />הסוכן</button>
+          <Link to="/agent" className="btn btn-primary !min-h-9 !px-3" data-guide="nav.agent"><Bot size={17} />הסוכן</Link>
           <Menu align="end" button={(p) => <button {...p} data-guide="nav.account" className="btn-icon" aria-label="תפריט"><MenuIcon size={20} /></button>}>
             {accountItems}
             <div className="my-1 border-t border-line" />
@@ -109,18 +107,13 @@ export default function Layout() {
             <span>שרת החשבונות אינו זמין כרגע. אפשר ליצור ולערוך כרגיל, והכול נשמר בדפדפן הזה.</span>
           </div>
         )}
-        <main className={studio ? "flex min-h-0 flex-1 flex-col pb-[60px] lg:pb-0" : "page mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:pb-12 lg:pt-9"}>
+        <main className={full ? "flex min-h-0 flex-1 flex-col pb-[60px] lg:pb-0" : "page mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:pb-12 lg:pt-9"}>
           <Suspense fallback={<div className="flex flex-1 items-center justify-center py-24"><Loader2 className="animate-spin text-brand" /></div>}><Outlet /></Suspense>
         </main>
       </div>
 
-      {/* הפאנל נשאר טעון גם כשהוא סגור, כדי שמשימה שרצה תמשיך לעבוד על נתונים עדכניים. */}
-      {(agentOpen || agentUsed) && (
-        <div className={`${agentOpen ? "" : "hidden"} fixed inset-0 z-50 lg:sticky lg:inset-auto lg:top-0 lg:z-30 lg:h-dvh lg:w-[360px] lg:shrink-0 lg:border-s lg:border-line`}>
-          <AgentPanel open={agentOpen} onClose={() => setAgentOpen(false)} />
-        </div>
-      )}
-
+      <AgentBridge />
+      <AgentStatus />
       <GuideOverlay />
       <nav className="fixed inset-x-0 bottom-0 z-40 grid h-[60px] grid-cols-5 border-t border-line bg-surface lg:hidden" aria-label="כלי העבודה">
         {WORK.map(({ to, label, icon: Icon }) => (

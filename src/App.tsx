@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 
 const Narration = lazy(() => import("./pages/Narration"));
 const Podcast = lazy(() => import("./pages/Podcast"));
+const Agent = lazy(() => import("./pages/Agent"));
 const Music = lazy(() => import("./pages/Music"));
 const Studio = lazy(() => import("./pages/AudioEditor"));
 const History = lazy(() => import("./pages/History"));
@@ -20,6 +21,7 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
+        <Route path="/agent" element={<Agent />} />
         <Route path="/narration" element={<Narration />} />
         <Route path="/podcast" element={<Podcast />} />
         <Route path="/music" element={<Music />} />

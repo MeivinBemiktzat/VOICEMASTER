@@ -13,7 +13,6 @@ export default function GuideOverlay() {
 
   useEffect(() => {
     if (!guide || !target) return;
-    window.dispatchEvent(new Event("voicemaster:agent-tuck"));
     if (info && info.page !== "*" && info.page !== pathname) { navigate(info.page); return; }
     if (info?.needs) { const [kind, dock] = info.needs.split(":"); studio.setView(kind === "dock" ? { dock: dock as studio.Dock } : { [kind]: true }); if (kind !== "dock") window.dispatchEvent(new CustomEvent("voicemaster:studio-sheet", { detail: kind === "browser" ? "add" : "edit" })); }
     let raf = 0, last = "", scrolled = false, clicked = false;

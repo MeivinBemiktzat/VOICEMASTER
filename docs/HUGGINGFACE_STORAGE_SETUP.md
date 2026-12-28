@@ -1,5 +1,7 @@
 # VoiceMaster — מדריך מלא לחיבור Hugging Face Storage
 
+> **בדיקה מהירה:** פתחו `/api/health` באתר. `STORAGE_BUCKET` אומר שהמפתח תקין אבל ה-Bucket לא נמצא: צרו אותו ב-https://huggingface.co/new-bucket, וודאו ש-`HF_STORAGE_NAMESPACE` הוא שם המשתמש שבכתובת הפרופיל ו-`HF_STORAGE_BUCKET` הוא שם ה-Bucket בלבד. היומן ב-Vercel מפרט אילו שמות נוסו ואילו קיימים. `STORAGE_CREDENTIALS` אומר שהמפתחות נדחו.
+
 ## מטרת המערכת
 
 המטרה היא להעביר את נתוני VoiceMaster מאחסון בדפדפן ל־Hugging Face Storage Bucket פרטי.

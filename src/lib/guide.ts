@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 /** מקומות שאפשר להצביע עליהם. המזהה תואם ל-data-guide שבממשק. */
 export const GUIDE_TARGETS: Array<{ id: string; page: string; label: string; needs?: "dock:mixer" | "dock:rack" | "dock:piano" | "dock:sound" | "browser" | "inspector" }> = [
+  { id: "agent.chats", page: "/agent", label: "רשימת השיחות עם הסוכן" }, { id: "agent.memory", page: "/agent", label: "הזיכרון של הסוכן" }, { id: "settings.google", page: "/settings", label: "הנפקת מפתח Gemini עם חשבון Google" },
   { id: "nav.narration", page: "*", label: "קישור לעמוד הקריינות" }, { id: "nav.podcast", page: "*", label: "קישור לפודקאסט" }, { id: "nav.music", page: "*", label: "קישור למוזיקה" }, { id: "nav.editor", page: "*", label: "קישור לאולפן" }, { id: "nav.history", page: "*", label: "קישור לספרייה" }, { id: "nav.account", page: "*", label: "תפריט החשבון: הגדרות, מצב בהיר או כהה, התחברות" }, { id: "nav.agent", page: "*", label: "פתיחת הסוכן" },
   { id: "narration.text", page: "/narration", label: "תיבת הטקסט לקריינות" }, { id: "narration.voice", page: "/narration", label: "בחירת קול" }, { id: "narration.style", page: "/narration", label: "בחירת סגנון" }, { id: "narration.create", page: "/narration", label: "כפתור הפקת הקריינות" },
   { id: "podcast.script", page: "/podcast", label: "התסריט" }, { id: "podcast.create", page: "/podcast", label: "כפתור הפקת הפודקאסט" },

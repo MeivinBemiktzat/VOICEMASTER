@@ -8,6 +8,7 @@ import { useAuth } from "../lib/AuthContext";
 import { errorMessage } from "../lib/useAiAction";
 import { getSelectedTextModel, getSelectedTtsModel, listModels, MODEL_AUDIO, MODEL_TEXT } from "../lib/gemini";
 import { PageHeader } from "../components/ui";
+import { GoogleButton, GoogleKey } from "../components/Google";
 
 type Model = { name: string; displayName: string };
 function classify(raw: any[]): { text: Model[]; tts: Model[] } {
@@ -59,7 +60,8 @@ export default function Settings() {
         <section className="card" aria-labelledby="keys" data-guide="settings.keys">
           <h2 id="keys" className="font-bold text-ink">מפתחות Gemini</h2>
           <p className="mt-1 text-sm leading-6 text-mute">נשמרים בדפדפן הזה ונשלחים רק ל-Google. כשמפתח מגיע למגבלה, המערכת עוברת לבא. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="font-bold text-brand underline">יצירת מפתח</a></p>
-          <div className="mt-4 flex gap-2"><input type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="field" dir="ltr" placeholder="AIza…" aria-label="מפתח Gemini חדש" /><button onClick={add} className="btn btn-primary shrink-0"><KeyRound size={16} />הוספה</button></div>
+          <div className="mt-4 flex gap-2"><input type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="field" dir="ltr" placeholder="AQ.… / AIza…" aria-label="מפתח Gemini חדש" /><button onClick={add} className="btn btn-primary shrink-0"><KeyRound size={16} />הוספה</button></div>
+          <GoogleKey />
           {savedApiKeys.length > 0 && <ul className="mt-3 divide-y divide-line rounded-lg border border-line">{savedApiKeys.map((key) => (
             <li key={key} className="flex items-center gap-1 px-3 py-1.5">
               <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-1.5"><input type="radio" name="key" checked={key === currentApiKey} onChange={() => store.selectKey(key)} className="accent-brand" /><span dir="ltr" className="truncate font-mono text-sm text-ink">{mask(key)}</span>{key === currentApiKey && <span className="text-xs font-bold text-brand">פעיל</span>}</label>
@@ -94,7 +96,8 @@ export default function Settings() {
           {user ? (
             <div className="flex flex-wrap items-center gap-4">
               <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand text-xl font-bold text-onbrand">{user.avatarUrl ? <img src={user.avatarUrl} alt="תמונת הפרופיל" className="size-full object-cover" /> : user.username.slice(0, 1)}</span>
-              <b className="min-w-0 flex-1 truncate text-ink">{user.username}</b>
+              <span className="min-w-0 flex-1"><b className="block truncate text-ink">{user.username}</b>{user.google && <span className="text-xs text-mute">מחובר ל-Google</span>}</span>
+              {!user.google && <GoogleButton purpose="link" label="חיבור ל-Google" />}
               <label className={`btn btn-outline cursor-pointer ${avatarBusy ? "opacity-50" : ""}`}>{avatarBusy ? "מעלה" : "החלפת תמונה"}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={avatarBusy} onChange={async (e) => {
                 const file = e.target.files?.[0]; e.target.value = "";
                 if (!file) return;
