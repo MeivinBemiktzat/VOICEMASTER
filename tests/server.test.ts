@@ -79,6 +79,19 @@ describe("התחברות עם Google", () => {
   });
 });
 
+describe("העברה דרך דומיין רשום", () => {
+  const req = { headers: { host: "voicemaster-studio.vercel.app" } };
+  it("בלי הגדרה הכתובת היא של האתר, ועם הגדרה של ההעברה", async () => {
+    const { redirectUri } = await import("../api/_lib/googleOAuth");
+    expect(redirectUri(req)).toBe("https://voicemaster-studio.vercel.app/api/google/callback");
+    expect(newState("login", "/", req).state).not.toContain(".");
+    process.env.GOOGLE_RELAY_URL = "https://relay.example/api/auth/google/callback";
+    expect(redirectUri(req)).toBe("https://relay.example/api/auth/google/callback");
+    expect(Buffer.from(newState("login", "/", req).state.split(".")[1], "base64url").toString()).toBe("voicemaster-studio.vercel.app");
+    delete process.env.GOOGLE_RELAY_URL;
+  });
+});
+
 describe("הנפקת מפתח", () => {
   const google = (overrides: Record<string, any> = {}) => {
     const calls: Array<{ url: string; body: any }> = [];

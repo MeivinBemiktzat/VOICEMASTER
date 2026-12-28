@@ -7,15 +7,20 @@ export type Purpose = "login" | "link" | "keys";
 export interface OAuthState { state: string; verifier: string; purpose: Purpose; from: string }
 
 export const googleConfigured = () => !!env("GOOGLE_CLIENT_ID") && !!env("GOOGLE_CLIENT_SECRET");
-export function redirectUri(req: any): string {
+/** כתובת שרשומה ב-Google ומעבירה הלאה לאתר הזה. משמשת כשאי אפשר לרשום את הדומיין של האתר עצמו. */
+const relay = () => { const url = env("GOOGLE_RELAY_URL"); return url && !/^https?:/i.test(url) ? `https://${url}` : url; };
+const siteUrl = (req: any) => {
   const fixed = env("VOICEMASTER_PUBLIC_URL").replace(/\/+$/, "");
-  return `${fixed ? (/^https?:/i.test(fixed) ? fixed : `https://${fixed}`) : `https://${String(req.headers?.["x-forwarded-host"] || req.headers?.host || "").split(",")[0].trim()}`}/api/google/callback`;
-}
+  return fixed ? (/^https?:/i.test(fixed) ? fixed : `https://${fixed}`) : `https://${String(req.headers?.["x-forwarded-host"] || req.headers?.host || "").split(",")[0].trim()}`;
+};
+export const redirectUri = (req: any) => relay() || `${siteUrl(req)}/api/google/callback`;
 /** רק נתיב פנימי באתר, כדי שאי אפשר יהיה להשתמש בהתחברות להפניה לאתר זר. */
 export const safePath = (value: unknown) => (typeof value === "string" && /^\/(?:[a-z0-9-]+)?$/i.test(value) ? value : "/");
 
-export function newState(purpose: Purpose, from: string): OAuthState {
-  return { state: randomBytes(24).toString("base64url"), verifier: randomBytes(32).toString("base64url"), purpose, from };
+export function newState(purpose: Purpose, from: string, req?: any): OAuthState {
+  // ההעברה צריכה לדעת לאיזה אתר לחזור. היא מקבלת רק אתרים שמוגדרים אצלה.
+  const site = relay() && req ? `.${Buffer.from(new URL(siteUrl(req)).host).toString("base64url")}` : "";
+  return { state: randomBytes(24).toString("base64url") + site, verifier: randomBytes(32).toString("base64url"), purpose, from };
 }
 export function authorizeUrl(state: OAuthState, redirect: string): string {
   return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({

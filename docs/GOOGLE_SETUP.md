@@ -43,6 +43,10 @@ https://console.cloud.google.com/auth/clients ← Create client:
 
 ואז Redeploy. ב-`/api/health` צריך להופיע `"google":"OK"`. לפי Google, שינויים בלקוח עשויים להיכנס לתוקף אחרי 5 דקות ועד כמה שעות.
 
+## בלי גישה ל-Google Cloud: דומיין שכבר רשום
+
+אם יש דומיין אחר שרשום בלקוח של Google, אפשר לעבור דרכו. פורסים בו את מאגר ההעברה, ומוסיפים כאן את `GOOGLE_RELAY_URL` עם הכתובת הרשומה המלאה (למשל `https://dabeclick.vercel.app/api/auth/google/callback`). כשתירשם הכתובת של האתר עצמו, מוחקים את המשתנה.
+
 ## מה המשתמשים יראו
 
 - **התחברות** מבקשת שם, מייל ותמונה בלבד. לפי Google אין לה אזהרה ואין מגבלת משתמשים.

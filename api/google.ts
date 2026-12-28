@@ -60,7 +60,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === "GET" && action === "start") {
       const purpose: Purpose = req.query.purpose === "keys" || req.query.purpose === "link" ? req.query.purpose : "login";
       if (purpose === "link" && !authenticatedUserId(req)) return back(res, "/login", "expired");
-      const state = newState(purpose, safePath(req.query.from));
+      const state = newState(purpose, safePath(req.query.from), req);
       res.setHeader("Set-Cookie", cookie(STATE_COOKIE, seal(state, 600), 600));
       return res.redirect(302, authorizeUrl(state, redirectUri(req)));
     }
