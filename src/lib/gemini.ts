@@ -1,7 +1,7 @@
 import type { ApiCallOptions, SpeakerConfig, VoiceOption } from "./types";
 import { ApiCallError, abortedError, geminiRequest, sleep, type RequestOptions } from "./geminiClient";
-import { analyzeSpeech, base64ToBytes, decodeSpeechBytes, encodeWav, joinSpeech, trimSilence, type PcmAudio } from "./audio/wav";
-import { endingMatches, expectedDuration, halve, parseDialogue, spokenLength, splitForSpeech, type DialogueTurn } from "./audio/speechText";
+import { analyzeSpeech, base64ToBytes, decodeSpeechBytes, encodeWav, joinSpeech, trimSilence, withoutRepeats, type PcmAudio } from "./audio/wav";
+import { endingMatches, expectedDuration, halve, parseDialogue, spokenLength, spokenTwice, splitForSpeech, type DialogueTurn } from "./audio/speechText";
 import { voiceCatalog } from "./catalogs";
 
 export { ApiCallError, getHebrewApiError } from "./geminiClient";
@@ -80,6 +80,8 @@ export function judgeSpeech(audio: PcmAudio, text: string): Verdict {
   // קצב גבוה מהרגיל: ייתכן שחסר סוף. נבדק בהמשך מול תמלול.
   const letters = spokenLength(text);
   if (letters >= 20 && letters / content > 14.5) return { level: "soft", reason: "fast" };
+  // איטי פי שניים מהרגיל: ייתכן שהמודל הקריא את הטקסט פעמיים. נבדק מול תמלול.
+  if (letters >= 24 && stats.voiced > 1.7 * (letters / 13)) return { level: "soft", reason: "repeated" };
   if (stats.abruptEnd) return { level: "soft", reason: "abrupt-end" };
   if (stats.longestGap > 4) return { level: "soft", reason: "long-gap" };
   return { level: "ok", reason: "ok" };
@@ -96,6 +98,14 @@ async function endingWasSpoken(audio: PcmAudio, text: string, opts: SpeechOption
   } catch (error) {
     if (error instanceof ApiCallError && error.kind === "aborted") throw error;
     return null;
+  }
+}
+
+async function wasRepeated(audio: PcmAudio, text: string, opts: SpeechOptions): Promise<boolean> {
+  try { return spokenTwice(text, await transcribeWith("gemini-transcribe-1", encodeWav(audio), { ...opts, once: true, onWait: undefined })) === true; }
+  catch (error) {
+    if (error instanceof ApiCallError && error.kind === "aborted") throw error;
+    return false;
   }
 }
 
@@ -116,17 +126,21 @@ async function produceVerified<T>(
   depth = 0
 ): Promise<Array<{ audio: PcmAudio; gapAfter: number }>> {
   const text = textOf(unit);
+  let doubled: PcmAudio | null = null;
   let fallback: PcmAudio | null = null;
   let reason = "empty";
   const shortDurations: number[] = [];
   for (let attempt = 0; attempt < 4; attempt++) {
     if (opts.signal?.aborted) throw abortedError();
     let candidates: PcmAudio[] = [];
+    reason = "empty";
     try { candidates = await request(unit, attempt); }
     catch (error) {
       if (!(error instanceof ApiCallError) || error.kind !== "output") throw error;
       reason = error.message;
     }
+    // הבלוק האחרון הוא התוצאה המלאה לפי התיעוד. מחברים בלוקים רק כשהוא לבדו חסר.
+    if (candidates.length > 1 && judgeSpeech(candidates[0], text).level !== "hard" && await endingWasSpoken(candidates[0], text, opts) !== false) candidates = [candidates[0]];
     const judged = candidates
       .map((audio) => ({ audio, verdict: judgeSpeech(audio, text) }))
       .sort((a, b) => naturalness(a.audio, text) - naturalness(b.audio, text));
@@ -134,7 +148,10 @@ async function produceVerified<T>(
     const good = judged.find((j) => j.verdict.level === "ok");
     if (good) return accept(good.audio);
     const soft = judged.find((j) => j.verdict.level === "soft");
-    if (soft) {
+    if (soft?.verdict.reason === "repeated") {
+      if (!await wasRepeated(soft.audio, text, opts)) return accept(soft.audio);
+      reason = "repeated"; doubled ??= soft.audio;
+    } else if (soft) {
       const complete = await endingWasSpoken(soft.audio, text, opts);
       if (complete && soft.verdict.reason === "fast") return accept(soft.audio);
       if (complete === false) soft.verdict = { level: "hard", reason: "truncated" };
@@ -144,7 +161,7 @@ async function produceVerified<T>(
         continue;
       }
     }
-    if (judged.length) {
+    if (judged.length && reason !== "repeated") {
       reason = judged[0].verdict.reason;
       if (reason === "truncated" && !soft) shortDurations.push(analyzeSpeech(judged[0].audio).duration);
     }
@@ -164,7 +181,7 @@ async function produceVerified<T>(
     }
     await sleep(500 * (attempt + 1), opts.signal);
   }
-  if (fallback) return [{ audio: trimSilence(fallback), gapAfter: 0 }];
+  if (fallback ?? doubled) return [{ audio: trimSilence((fallback ?? doubled)!), gapAfter: 0 }];
   throw outputError(reason);
 }
 
@@ -193,7 +210,7 @@ export function interactionAudio(data: any): Array<{ bytes: Uint8Array<ArrayBuff
 }
 
 function speechCandidates(data: any): PcmAudio[] {
-  const blocks = interactionAudio(data).map((b) => decodeSpeechBytes(b.bytes, b.mime));
+  const blocks = withoutRepeats(interactionAudio(data).map((b) => decodeSpeechBytes(b.bytes, b.mime)));
   if (!blocks.length) throw outputError(`no audio, status ${data?.status || "unknown"}`);
   // לפי התיעוד התוצאה הסופית היא הבלוק האחרון. אם הוא חלקי, בודקים גם את איחוד הבלוקים.
   const last = blocks[blocks.length - 1];
@@ -206,7 +223,7 @@ function legacyCandidates(data: any): PcmAudio[] {
   const finish = String(candidate?.finishReason || "STOP");
   if (!parts.length) throw outputError(`no audio, finishReason ${finish}`);
   if (finish !== "STOP" && finish !== "FINISH_REASON_UNSPECIFIED") throw outputError(`finishReason ${finish}`);
-  const blocks: PcmAudio[] = parts.map((p: any) => decodeSpeechBytes(base64ToBytes(p.inlineData.data), String(p.inlineData.mimeType || "")));
+  const blocks = withoutRepeats(parts.map((p: any) => decodeSpeechBytes(base64ToBytes(p.inlineData.data), String(p.inlineData.mimeType || ""))));
   return [blocks.length === 1 ? blocks[0] : joinSpeech(blocks.map((audio) => ({ audio, gapAfter: 0 })))];
 }
 

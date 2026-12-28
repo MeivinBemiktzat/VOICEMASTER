@@ -75,6 +75,7 @@ const STORAGE_KEY = "voicemaster_custom_effects";
 let custom: CustomEffect[] = (() => {
   try { const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
 })();
+const persistCustom = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(custom)); } catch { /* אחסון חסום: האפקט זמין עד הרענון */ } };
 export const customEffects = () => custom;
 
 const LIMITS: Record<string, [number, number]> = {
@@ -115,12 +116,12 @@ export function saveCustomEffect(label: string, nodes: Primitive[]): CustomEffec
   const existing = custom.find((e) => e.label === label);
   const effect = { id: existing?.id ?? `fx_${Date.now().toString(36)}`, label, nodes };
   custom = [...custom.filter((e) => e.id !== effect.id), effect];
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(custom));
+  persistCustom();
   return effect;
 }
 export function deleteCustomEffect(id: string) {
   custom = custom.filter((e) => e.id !== id);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(custom));
+  persistCustom();
 }
 
 export const allEffects = (): EffectDef[] => [...EFFECTS, ...custom.map((e) => ({ value: e.id, label: e.label, group: "אפקטים שלי", nodes: e.nodes }))];
@@ -132,6 +133,8 @@ export const effectLabel = (type: string) => effectDef(type)?.label ?? type;
 const BUFFER_TYPES = new Set(["pitch", "bitcrush", "gate", "stutter", "glitch", "crackle", "reverse"]);
 const refNodes = (refs: ClipEffectRef[]) => refs.flatMap((ref) => (effectDef(ref.type)?.nodes ?? []).map((node) => ({ node, amount: ref.amount })));
 
+/** אפקט שפועל בזמן אמת, ולכן אפשר לשים אותו על ערוץ שלם. */
+export const isLiveEffect = (type: string) => !(effectDef(type)?.nodes ?? []).some((n) => BUFFER_TYPES.has(n.type));
 export const hasBufferEffects = (refs: ClipEffectRef[]) => refNodes(refs).some(({ node }) => BUFFER_TYPES.has(node.type));
 export const isReversed = (refs: ClipEffectRef[]) => refNodes(refs).filter(({ node }) => node.type === "reverse").length % 2 === 1;
 
@@ -177,7 +180,7 @@ export function impulse(ctx: BaseAudioContext, seconds: number): AudioBuffer {
   return buffer;
 }
 
-function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
+export function distortionCurve(amount: number): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(2049), k = 1 + amount * 40, norm = Math.tanh(k);
   for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 1024) - 1) * k) / norm;
   return curve;

@@ -16,6 +16,7 @@ export default function Music() {
   const tracks = store.tracks.filter((t) => t.kind === "music");
   const upload = async (files: FileList | null) => {
     for (const file of Array.from(files ?? [])) {
+      if (store.tracks.some((t) => t.kind === "music" && t.title === file.name.replace(/\.[^.]+$/, "") && t.blob.size === file.size)) { showToast(`${file.name} כבר נמצא בספרייה`); continue; }
       try {
         const { duration } = await decodeBlob(file);
         await store.addTrack({ blob: file, duration, title: file.name.replace(/\.[^.]+$/, ""), voice: "קובץ מהמחשב", style: "", kind: "music" });

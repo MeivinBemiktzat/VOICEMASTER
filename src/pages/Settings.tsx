@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Copy, KeyRound, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { useDarkMode } from "../hooks/useDarkMode";
-import { useAppStore } from "../lib/AppStore";
+import { ACCENTS, useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
 import { useAuth } from "../lib/AuthContext";
 import { errorMessage } from "../lib/useAiAction";
@@ -19,7 +19,6 @@ function classify(raw: any[]): { text: Model[]; tts: Model[] } {
   return { tts: models.filter(isTts), text: models.filter((m) => !isTts(m) && !notText(m) && m.methods.includes("generateContent")) };
 }
 const mask = (key: string) => (key.length <= 10 ? "••••••" : `${key.slice(0, 6)}…${key.slice(-4)}`);
-const ACCENTS = [{ name: "blue", label: "כחול", color: "#5b61e8" }, { name: "violet", label: "סגול", color: "#8b5cf6" }, { name: "sun", label: "זהב", color: "#e0a020" }];
 
 export default function Settings() {
   const store = useAppStore(), { isDark, toggle } = useDarkMode(), { user, uploadAvatar } = useAuth(), toast = useToast();
@@ -28,6 +27,11 @@ export default function Settings() {
   const [textModel, setTextModel] = useState(getSelectedTextModel), [ttsModel, setTtsModel] = useState(getSelectedTtsModel);
   const { apiOpts, savedApiKeys, currentApiKey } = store;
 
+  useEffect(() => {
+    const sync = () => { setTextModel(getSelectedTextModel()); setTtsModel(getSelectedTtsModel()); };
+    window.addEventListener("voicemaster:models", sync);
+    return () => window.removeEventListener("voicemaster:models", sync);
+  }, []);
   const load = useCallback(async () => {
     if (!apiOpts.currentApiKey) { setModels({ text: [], tts: [] }); return; }
     setLoading(true); setError("");
@@ -52,7 +56,7 @@ export default function Settings() {
     <div className="mx-auto max-w-3xl">
       <PageHeader title="הגדרות" />
       <div className="space-y-5">
-        <section className="card" aria-labelledby="keys">
+        <section className="card" aria-labelledby="keys" data-guide="settings.keys">
           <h2 id="keys" className="font-bold text-ink">מפתחות Gemini</h2>
           <p className="mt-1 text-sm leading-6 text-mute">נשמרים בדפדפן הזה ונשלחים רק ל-Google. כשמפתח מגיע למגבלה, המערכת עוברת לבא. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="font-bold text-brand underline">יצירת מפתח</a></p>
           <div className="mt-4 flex gap-2"><input type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="field" dir="ltr" placeholder="AIza…" aria-label="מפתח Gemini חדש" /><button onClick={add} className="btn btn-primary shrink-0"><KeyRound size={16} />הוספה</button></div>
@@ -63,7 +67,7 @@ export default function Settings() {
               <button onClick={() => { if (window.confirm("להסיר את המפתח מהדפדפן?")) store.removeKey(key); }} className="btn-icon hover:!text-danger" title="הסרה" aria-label="הסרת המפתח"><Trash2 size={15} /></button>
             </li>))}</ul>}
         </section>
-        <section className="card" aria-labelledby="models">
+        <section className="card" aria-labelledby="models" data-guide="settings.models">
           <div className="mb-4 flex items-center justify-between gap-3"><h2 id="models" className="font-bold text-ink">מודלים</h2><button onClick={() => void load()} disabled={loading || !currentApiKey} className="btn-icon" title="רענון הרשימה" aria-label="רענון הרשימה">{loading ? <Loader2 size={17} className="animate-spin" /> : <RefreshCw size={17} />}</button></div>
           <div className="grid gap-5 sm:grid-cols-2">
             {picker("text-model", "מודל שפה", "משמש לכתיבה, לעריכה ולסוכן האישי. הסוכן צריך מודל שתומך בהפעלת כלים, כמו מודלי Gemini.", models.text, textModel, MODEL_TEXT, (v) => { setTextModel(v); localStorage.setItem("voicemaster_text_model", v); })}
@@ -72,15 +76,20 @@ export default function Settings() {
           {!currentApiKey && <p className="mt-3 text-sm text-mute">הרשימה המלאה נטענת מ-Google אחרי הוספת מפתח.</p>}
           {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
         </section>
-        <section className="card" aria-labelledby="look">
+        <section className="card" aria-labelledby="look" data-guide="settings.look">
           <h2 id="look" className="mb-4 font-bold text-ink">מראה</h2>
           <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
             <div className="segmented" role="group" aria-label="מצב תצוגה"><button aria-pressed={isDark} onClick={() => !isDark && toggle()}>כהה</button><button aria-pressed={!isDark} onClick={() => isDark && toggle()}>בהיר</button></div>
-            <div className="segmented" role="group" aria-label="צבע הדגשה">{ACCENTS.map((a) => <button key={a.name} aria-pressed={store.accent === a.name} onClick={() => store.setAccent(a.name)} className="flex items-center gap-1.5"><span className="size-3 rounded-full" style={{ background: a.color }} />{a.label}</button>)}</div>
+            <div className="segmented flex-wrap" role="group" aria-label="צבע הדגשה" data-guide="settings.accent">{[...ACCENTS, { name: "custom", label: "אישי", color: `hsl(${store.accentHue} 65% 55%)` }].map((a) => <button key={a.name} aria-pressed={store.accent === a.name} onClick={() => store.setAccent(a.name)} className="flex items-center gap-1.5"><span className="size-3 rounded-full" style={{ background: a.color }} />{a.label}</button>)}</div>
             <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-ink"><input type="checkbox" checked={store.compact} onChange={(e) => store.setCompact(e.target.checked)} className="size-4 accent-brand" />מרווחים קומפקטיים</label>
           </div>
+          <div className="mt-5 grid gap-5 sm:grid-cols-3">
+            {store.accent === "custom" && <label className="block"><span className="label">גוון אישי</span><input type="range" min={0} max={360} value={store.accentHue} onChange={(e) => store.setAccentHue(+e.target.value)} className="hue-range w-full" /></label>}
+            <label className="block" data-guide="settings.backdrop"><span className="label">נראות תמונת הרקע: {store.backdrop}%</span><input type="range" min={0} max={100} step={5} value={store.backdrop} onChange={(e) => store.setBackdrop(+e.target.value)} className="w-full" /></label>
+            <label className="block"><span className="label">גודל הטקסט: {store.textSize}%</span><input type="range" min={85} max={130} step={5} value={store.textSize} onChange={(e) => store.setTextSize(+e.target.value)} className="w-full" /></label>
+          </div>
         </section>
-        <section className="card" aria-labelledby="account">
+        <section className="card" aria-labelledby="account" data-guide="settings.account">
           <h2 id="account" className="mb-3 font-bold text-ink">חשבון</h2>
           {user ? (
             <div className="flex flex-wrap items-center gap-4">

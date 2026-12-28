@@ -5,7 +5,8 @@ import { STORAGE_KEYS } from "../lib/storage";
 const listeners = new Set<() => void>();
 let dark = (() => { try { return localStorage.getItem(STORAGE_KEYS.darkMode) !== "false"; } catch { return true; } })();
 
-function setDark(value: boolean) {
+export const isDarkMode = () => dark;
+export function setDark(value: boolean) {
   dark = value;
   document.documentElement.classList.toggle("dark", value);
   try { localStorage.setItem(STORAGE_KEYS.darkMode, String(value)); } catch { /* אחסון חסום */ }

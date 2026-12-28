@@ -20,7 +20,7 @@ export default function History() {
           <div className="segmented overflow-x-auto" role="group" aria-label="סינון לפי סוג"><button aria-pressed={kind === "all"} onClick={() => setKind("all")}>הכול</button>{(Object.keys(KINDS) as TrackKind[]).map((k) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{KINDS[k].label}</button>)}</div>
         </div>
       )}
-      {shown.length ? <div className="grid gap-3 md:grid-cols-2">{shown.map((t) => <TrackCard key={t.id} track={t} />)}</div>
+      {shown.length ? <div data-guide="library.list" className="grid gap-3 md:grid-cols-2">{shown.map((t) => <TrackCard key={t.id} track={t} />)}</div>
         : store.tracks.length ? <Empty icon={Search} title="לא נמצאו הקלטות מתאימות" /> : <Empty icon={Library} title="הספרייה ריקה" text="הקריינות הראשונה שתפיקו תופיע כאן." action={<Link to="/narration" className="btn btn-primary">להפקת קריינות</Link>} />}
     </>
   );

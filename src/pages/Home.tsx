@@ -14,20 +14,20 @@ export default function Home() {
   const { tracks, currentApiKey } = useAppStore();
   return (
     <div className="space-y-10">
-      <section className="home-hero rounded-2xl px-6 py-12 text-white sm:px-12 sm:py-20">
+      <section className="py-10 sm:py-16 lg:min-h-[46vh] lg:py-24">
         <div className="max-w-xl">
-          <h1 className="font-display text-4xl leading-tight sm:text-5xl">קריינות מקצועית בעברית, מהטקסט ועד המיקס</h1>
-          <p className="mt-4 max-w-md text-base leading-7 text-white/80">כותבים, מפיקים, עורכים ומוסיפים מוזיקה במקום אחד. או פשוט אומרים לסוכן מה צריך.</p>
+          <h1 className="font-display text-4xl leading-tight text-ink sm:text-5xl">קריינות מקצועית בעברית, מהטקסט ועד המיקס</h1>
+          <p className="mt-4 max-w-md text-lg leading-8 text-ink/80">כותבים, מפיקים, עורכים ומוסיפים מוזיקה במקום אחד. או פשוט אומרים לסוכן מה צריך.</p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link to="/narration" className="btn !min-h-12 bg-white !px-6 !text-base text-[#14123A] hover:bg-white/90"><Mic size={18} />הפקת קריינות</Link>
-            <button onClick={() => window.dispatchEvent(new Event("voicemaster:agent"))} className="btn !min-h-12 border border-white/40 !px-6 !text-base text-white hover:bg-white/10"><Bot size={18} />פתיחת הסוכן</button>
+            <Link to="/narration" className="btn btn-primary !min-h-12 !px-6 !text-base"><Mic size={18} />הפקת קריינות</Link>
+            <button onClick={() => window.dispatchEvent(new Event("voicemaster:agent"))} className="btn glass !min-h-12 !px-6 !text-base text-ink hover:border-brand"><Bot size={18} />פתיחת הסוכן</button>
           </div>
         </div>
       </section>
-      {!currentApiKey && <p className="rounded-xl border border-line bg-surface px-5 py-4 leading-7 text-ink">להפקת קריינות נדרש מפתח Gemini אישי, ואפשר ליצור אותו בחינם ב-Google AI Studio. <Link to="/settings" className="font-bold text-brand underline">הוספת מפתח</Link></p>}
+      {!currentApiKey && <p className="glass rounded-xl px-5 py-4 leading-7 text-ink">להפקת קריינות נדרש מפתח Gemini אישי, ואפשר ליצור אותו בחינם ב-Google AI Studio. <Link to="/settings" className="font-bold text-brand underline">הוספת מפתח</Link></p>}
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="כלי העבודה">
         {START.map(({ to, icon: Icon, title, text }) => (
-          <Link key={to} to={to} className="rounded-xl border border-line bg-surface p-5 transition-colors hover:border-brand">
+          <Link key={to} to={to} className="glass rounded-xl p-5 transition-colors hover:!border-brand">
             <Icon size={22} className="text-brand" /><h2 className="mt-3 font-bold text-ink">{title}</h2><p className="mt-1 text-sm leading-6 text-mute">{text}</p>
           </Link>
         ))}

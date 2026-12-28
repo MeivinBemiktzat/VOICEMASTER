@@ -8,6 +8,7 @@ import { useToast } from "../lib/ToastContext";
 import { openStudio } from "../lib/studio/store";
 import { stop as stopPlayback } from "../lib/studio/player";
 import AgentPanel from "./AgentPanel";
+import GuideOverlay from "./GuideOverlay";
 import { Menu } from "./ui";
 
 interface Item { to: string; label: string; icon: LucideIcon }
@@ -38,15 +39,17 @@ export default function Layout() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.code === "KeyJ") { e.preventDefault(); setAgentOpen((o) => !o); } };
     const onOpen = () => setAgentOpen(true);
-    window.addEventListener("keydown", onKey); window.addEventListener("voicemaster:agent", onOpen);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("voicemaster:agent", onOpen); };
+    // במסך צר הפאנל מכסה הכול, ולכן הוא נסגר כשהסוכן מראה משהו באתר. המשימה עצמה ממשיכה.
+    const onTuck = () => { if (window.innerWidth < 1024) setAgentOpen(false); };
+    window.addEventListener("keydown", onKey); window.addEventListener("voicemaster:agent", onOpen); window.addEventListener("voicemaster:agent-tuck", onTuck);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("voicemaster:agent", onOpen); window.removeEventListener("voicemaster:agent-tuck", onTuck); };
   }, []);
 
   const signOut = async () => {
     try { stopPlayback(); await logout(); navigate("/"); } catch (error) { showToast(error instanceof Error ? error.message : "לא ניתן להתנתק כרגע"); }
   };
   const navItem = ({ to, label, icon: Icon }: Item) => (
-    <NavLink key={to} to={to} title={studio ? label : undefined} aria-label={label}
+    <NavLink key={to} to={to} data-guide={`nav.${to.slice(1)}`} title={studio ? label : undefined} aria-label={label}
       className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${studio ? "justify-center" : ""} ${isActive ? "bg-brand/15 text-brand" : "text-mute hover:bg-soft hover:text-ink"}`}>
       <Icon size={19} className="shrink-0" />{!studio && label}
     </NavLink>
@@ -68,20 +71,22 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className={`sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-e border-line bg-surface p-3 lg:flex ${studio ? "w-[68px]" : "w-60"}`}>
+      <div className="backdrop" data-view={studio ? "studio" : pathname === "/" ? "home" : "work"} aria-hidden="true" />
+      <aside className={`sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-e border-line bg-surface/90 p-3 lg:flex ${studio ? "w-[68px]" : "w-60"}`}>
         <Link to="/" className={`mb-4 flex items-center gap-2 px-1 py-1 ${studio ? "justify-center" : ""}`} aria-label="VoiceMaster, דף הבית">
           <img src="/voicemaster-logo.png" alt="" className="h-9 w-11 object-contain" />
           {!studio && <span className="font-display text-xl text-ink" dir="ltr">VoiceMaster</span>}
         </Link>
-        <button onClick={() => setAgentOpen((o) => !o)} aria-pressed={agentOpen} title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי"
+        <button onClick={() => setAgentOpen((o) => !o)} aria-pressed={agentOpen} data-guide="nav.agent" title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי"
           className={`mb-4 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold ${studio ? "justify-center" : ""} ${agentOpen ? "bg-soft text-ink" : "bg-brand text-onbrand hover:bg-brand/90"}`}>
           <Bot size={19} className="shrink-0" />{!studio && "הסוכן האישי"}
         </button>
-        <nav className="space-y-1" aria-label="כלי העבודה">{WORK.map(navItem)}</nav>
-        <nav className="mt-4 space-y-1 border-t border-line pt-4" aria-label="מידע">{MORE.map(navItem)}</nav>
-        <div className="flex-1" />
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
+          <nav className="space-y-1" aria-label="כלי העבודה">{WORK.map(navItem)}</nav>
+          <nav className="mt-4 space-y-1 border-t border-line pt-4" aria-label="מידע">{MORE.map(navItem)}</nav>
+        </div>
         <Menu up button={(p) => (
-          <button {...p} className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-start hover:bg-soft ${studio ? "justify-center" : ""}`} aria-label="חשבון והגדרות">
+          <button {...p} data-guide="nav.account" className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-start hover:bg-soft ${studio ? "justify-center" : ""}`} aria-label="חשבון והגדרות">
             {avatar}{!studio && <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{user?.username ?? "חשבון והגדרות"}</span>}
           </button>
         )}>{accountItems}</Menu>
@@ -90,8 +95,8 @@ export default function Layout() {
       <div className={`flex min-w-0 flex-1 flex-col ${studio ? "h-dvh" : ""}`}>
         <header className="sticky top-0 z-40 flex items-center gap-1 border-b border-line bg-surface px-3 py-2 lg:hidden">
           <Link to="/" className="flex min-w-0 flex-1 items-center gap-2"><img src="/voicemaster-logo.png" alt="" className="h-8 w-10 object-contain" /><span className="truncate font-display text-lg text-ink" dir="ltr">VoiceMaster</span></Link>
-          <button className="btn btn-primary !min-h-9 !px-3" onClick={() => setAgentOpen(true)}><Bot size={17} />הסוכן</button>
-          <Menu align="end" button={(p) => <button {...p} className="btn-icon" aria-label="תפריט"><MenuIcon size={20} /></button>}>
+          <button className="btn btn-primary !min-h-9 !px-3" data-guide="nav.agent" onClick={() => setAgentOpen(true)}><Bot size={17} />הסוכן</button>
+          <Menu align="end" button={(p) => <button {...p} data-guide="nav.account" className="btn-icon" aria-label="תפריט"><MenuIcon size={20} /></button>}>
             {accountItems}
             <div className="my-1 border-t border-line" />
             <Link className="menu-item" to="/"><Home size={16} />דף הבית</Link>
@@ -116,9 +121,10 @@ export default function Layout() {
         </div>
       )}
 
+      <GuideOverlay />
       <nav className="fixed inset-x-0 bottom-0 z-40 grid h-[60px] grid-cols-5 border-t border-line bg-surface lg:hidden" aria-label="כלי העבודה">
         {WORK.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} className={({ isActive }) => `flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? "text-brand" : "text-mute"}`}><Icon size={20} />{label}</NavLink>
+          <NavLink key={to} to={to} data-guide={`nav.${to.slice(1)}`} className={({ isActive }) => `flex flex-col items-center justify-center gap-0.5 text-xs font-bold ${isActive ? "text-brand" : "text-mute"}`}><Icon size={20} />{label}</NavLink>
         ))}
       </nav>
     </div>

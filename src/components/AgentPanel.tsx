@@ -5,7 +5,7 @@ import { useAppStore } from "../lib/AppStore";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
 import { useVoices } from "../hooks/useVoices";
-import { clearAgent, sendToAgent, stopAgent, useAgent, type AgentStep } from "../lib/agent/agent";
+import { answerAgent, clearAgent, sendToAgent, stopAgent, useAgent, type AgentStep } from "../lib/agent/agent";
 import { customTools, deleteCustomTool } from "../lib/agent/customTools";
 import type { AgentHost } from "../lib/agent/types";
 import { getSelectedTextModel, transcribeAudio } from "../lib/gemini";
@@ -18,7 +18,8 @@ import { Menu, formatTime } from "./ui";
 const IDEAS = [
   "כתוב והפק קריינות של חצי דקה לפתיחת קו מידע טלפוני, עם מוזיקת רקע רגועה",
   "הסר שקטים מהקריינות באולפן, אזן את העוצמה והנמך את המוזיקה",
-  "בנה כלי שמפיק כמה קטעי קריינות ברצף עם אותה מוזיקה",
+  "הדרך אותי עם חיצים איך מוסיפים מקצב לקריינות באולפן",
+  "עבור למצב בהיר, צבע הדגשה טורקיז וטקסט גדול יותר",
 ];
 const AUTO_SEND = "voicemaster_agent_autosend";
 
@@ -36,7 +37,7 @@ function StepLine({ step }: { step: AgentStep }) {
 export default function AgentPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const store = useAppStore(), { user, canCreate } = useAuth(), showToast = useToast();
   const navigate = useNavigate(), location = useLocation(), { voices } = useVoices();
-  const { messages, running } = useAgent();
+  const { messages, running, question } = useAgent();
   const [input, setInput] = useState(""), [autoSend, setAutoSend] = useState(() => readText(AUTO_SEND, "true") === "true");
   const [mic, setMic] = useState<"idle" | "recording" | "transcribing">("idle"), [seconds, setSeconds] = useState(0), [level, setLevel] = useState(0);
   const recording = useRef<Recording | null>(null), end = useRef<HTMLDivElement>(null), area = useRef<HTMLTextAreaElement>(null), alive = useRef(true);
@@ -52,7 +53,7 @@ export default function AgentPanel({ open, onClose }: { open: boolean; onClose: 
     if (open) { if (window.matchMedia("(pointer: fine)").matches) area.current?.focus(); }
     else if (recording.current) { recording.current.cancel(); recording.current = null; setMic("idle"); }
   }, [open]);
-  useEffect(() => { if (open) end.current?.scrollIntoView({ block: "end" }); }, [messages, running, open]);
+  useEffect(() => { if (open) end.current?.scrollIntoView({ block: "end" }); }, [messages, running, open, question]);
   useEffect(() => { const el = area.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(180, el.scrollHeight)}px`; } }, [input]);
 
   const send = async (text: string) => {
@@ -100,7 +101,7 @@ export default function AgentPanel({ open, onClose }: { open: boolean; onClose: 
 
   const tools = customTools();
   return (
-    <section className="flex h-full flex-col bg-surface" aria-label="הסוכן האישי">
+    <section className="flex h-full flex-col bg-surface/95" aria-label="הסוכן האישי">
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <Bot size={20} className="shrink-0 text-brand" />
         <div className="min-w-0 flex-1">
@@ -125,7 +126,7 @@ export default function AgentPanel({ open, onClose }: { open: boolean; onClose: 
       <div className="scroll-thin flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {messages.length === 0 && (
           <div>
-            <p className="text-sm leading-6 text-ink">כתבו או אמרו מה להפיק. הסוכן כותב, מקריא, עורך ומוסיף מוזיקה ישירות באולפן שלכם.</p>
+            <p className="text-sm leading-6 text-ink">כתבו או אמרו מה להפיק. הסוכן כותב, מקריא, עורך ומלחין באולפן, משנה הגדרות ועיצוב, ומדריך אתכם עם חיצים על המסך.</p>
             <ul className="mt-4 space-y-2">
               {IDEAS.map((idea) => <li key={idea}><button className="w-full rounded-lg border border-line px-3 py-2.5 text-start text-sm leading-6 text-ink hover:border-brand hover:bg-soft" onClick={() => { setInput(idea); area.current?.focus(); }}>{idea}</button></li>)}
             </ul>
@@ -141,6 +142,12 @@ export default function AgentPanel({ open, onClose }: { open: boolean; onClose: 
             {running && i === messages.length - 1 && !m.steps.some((s) => s.status === "running") && <p className="flex items-center gap-2 text-sm text-mute"><Loader2 size={15} className="animate-spin" />חושב</p>}
           </div>
         ))}
+        {question && (
+          <div role="alertdialog" aria-label="אישור פעולה" className="rounded-lg border-2 border-sun p-3.5">
+            <p className="whitespace-pre-wrap text-sm font-bold leading-6 text-ink">{question}</p>
+            <div className="mt-3 flex gap-2"><button className="btn btn-primary !min-h-9" onClick={() => answerAgent(true)}>אישור</button><button className="btn btn-quiet !min-h-9" onClick={() => answerAgent(false)}>ביטול</button></div>
+          </div>
+        )}
         <div ref={end} />
       </div>
 
@@ -149,7 +156,7 @@ export default function AgentPanel({ open, onClose }: { open: boolean; onClose: 
         {store.currentApiKey && !canCreate && !user && <p className="mb-2 text-xs leading-5 text-mute">להפקת קריינות יש <Link to="/login" className="font-bold text-brand underline">להתחבר</Link>. עריכה ומוזיקה זמינות גם בלי חשבון.</p>}
         <div className="rounded-xl border border-line bg-bg focus-within:border-brand">
           {mic === "idle" ? (
-            <textarea ref={area} rows={2} value={input} onChange={(e) => setInput(e.target.value)} aria-label="הודעה לסוכן" placeholder="מה להפיק?"
+            <textarea ref={area} rows={2} value={input} onChange={(e) => setInput(e.target.value)} aria-label="הודעה לסוכן" placeholder="מה לעשות?"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(input); } }}
               className="scroll-thin block w-full resize-none bg-transparent px-3.5 pt-3 text-sm leading-6 text-ink placeholder:text-mute focus:outline-none" />
           ) : (

@@ -38,7 +38,7 @@ export async function adoptProjects(from: string, to: string) {
 
 /** מוחק אודיו שאף פרויקט אינו משתמש בו. אודיו מהיממה האחרונה נשמר, למקרה של ביטול פעולה בכרטיסייה אחרת. */
 export async function collectGarbage() {
-  const used = new Set((await allProjects()).flatMap((p) => p.clips.map((c) => c.sourceId)));
+  const used = new Set((await allProjects()).flatMap((p) => [...p.clips.map((c) => c.sourceId), ...(p.patterns ?? []).flatMap((x) => x.channels.flatMap((c) => c.sampleId ?? []))]));
   const cutoff = Date.now() - 86_400_000;
   await transact<void>(["sources"], "readwrite", (tx) => {
     const request = tx.objectStore("sources").openCursor();

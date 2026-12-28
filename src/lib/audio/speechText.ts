@@ -135,3 +135,14 @@ export function endingMatches(text: string, transcript: string): boolean | null 
   if (!wanted.length || !heard.length) return null;
   return wanted.filter((w) => heard.some((h) => similar(w, h))).length >= Math.ceil(wanted.length / 2);
 }
+
+/** האם המודל הקריא את הטקסט פעמיים? null = אין מספיק מידע. */
+export function spokenTwice(text: string, transcript: string): boolean | null {
+  const wanted = words(text), heard = words(transcript);
+  if (wanted.length < 4 || !heard.length) return null;
+  if (heard.length < wanted.length * 1.6) return false;
+  const opening = wanted.slice(0, 4), hits: number[] = [];
+  for (let i = 0; i + 4 <= heard.length; i++) if (opening.filter((w, k) => similar(w, heard[i + k])).length >= 3) { hits.push(i); i += 3; }
+  const expected = wanted.reduce((n, _w, i) => n + (i + 4 <= wanted.length && opening.filter((o, k) => similar(o, wanted[i + k])).length >= 3 ? 1 : 0), 0);
+  return hits.length > expected;
+}

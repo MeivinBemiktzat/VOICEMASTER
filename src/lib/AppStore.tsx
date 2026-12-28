@@ -5,6 +5,7 @@ import { useApiKeys } from "../hooks/useApiKeys";
 import { styleCatalog as baseStyleCatalog } from "./catalogs";
 import { LOCAL_OWNER, adoptLocalTracks, clearTracks as clearLocal, deleteTrack, getTracks, renameTrack as renameLocal, saveTrack, storageMessage, type LocalTrack } from "./localTracks";
 import { useAuth } from "./AuthContext";
+import { useDarkMode } from "../hooks/useDarkMode";
 
 export interface NewTrack {
   blob: Blob; title: string; voice: string; style: string; kind: TrackKind; duration?: number; sourceText?: string;
@@ -33,6 +34,15 @@ interface AppStoreValue {
   setAccent: (accent: string) => void;
   compact: boolean;
   setCompact: (compact: boolean) => void;
+  /** גוון לצבע ההדגשה "custom", 0 עד 360 */
+  accentHue: number;
+  setAccentHue: (hue: number) => void;
+  /** נראות תמונת הרקע, 0 עד 100 */
+  backdrop: number;
+  setBackdrop: (value: number) => void;
+  /** גודל הטקסט באחוזים */
+  textSize: number;
+  setTextSize: (value: number) => void;
 
   /** מזהה הבעלים של ההקלטות והפרויקטים. null עד שההתחברות נבדקה. */
   ownerId: string | null;
@@ -51,6 +61,24 @@ function usePersistentText(key: string, fallback: string): [string, (value: stri
   return [value, useCallback((next: string) => { setValue(next); writeText(key, next); }, [key])];
 }
 
+export const ACCENTS = [{ name: "blue", label: "כחול", color: "#5b61e8" }, { name: "violet", label: "סגול", color: "#8b5cf6" }, { name: "sun", label: "זהב", color: "#e0a020" }, { name: "teal", label: "טורקיז", color: "#159a94" }, { name: "rose", label: "ארגמן", color: "#c43d63" }, { name: "green", label: "ירוק", color: "#2b9a5e" }];
+function usePersistentNumber(key: string, fallback: number, min: number, max: number): [number, (value: number) => void] {
+  const fix = useCallback((v: number) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback), [fallback, max, min]);
+  const [value, setValue] = useState(() => fix(Number(readText(key, String(fallback)))));
+  return [value, useCallback((next: number) => { setValue(fix(next)); writeText(key, String(fix(next))); }, [fix, key])];
+}
+
+/** גוון אישי בבהירות שמבטיחה קריאות: כהה על רקע בהיר ובהיר על רקע כהה. */
+function hueColor(hue: number, dark: boolean): string {
+  const target = dark ? 0.42 : 0.1, channel = (l: number, n: number) => { const k = (n + hue / 30) % 12; return l - 0.7 * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  let rgb = [0, 0, 0];
+  for (let l = 0.05; l < 0.97; l += 0.01) {
+    rgb = [0, 8, 4].map((n) => channel(l, n));
+    const [r, g, b] = rgb.map((v) => (v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    if (0.2126 * r + 0.7152 * g + 0.0722 * b >= target) break;
+  }
+  return rgb.map((v) => Math.round(v * 255)).join(" ");
+}
 function readAccent(): string {
   try { const value = JSON.parse(readText(STORAGE_KEYS.accent, '"blue"')); return typeof value === "string" ? value : "blue"; }
   catch { return "blue"; }
@@ -65,9 +93,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [draftText, setDraftText] = usePersistentText(STORAGE_KEYS.draft, "");
   const [voice, setVoice] = usePersistentText(STORAGE_KEYS.voice, "Charon");
   const [style, setStyle] = usePersistentText(STORAGE_KEYS.style, "professional");
+  const { isDark } = useDarkMode();
   const [storageReady, setStorageReady] = useState(false);
   const [accent, setAccentState] = useState(readAccent);
   const [compact, setCompactState] = useState(() => readText(STORAGE_KEYS.compact) === "true");
+  const [accentHue, setAccentHue] = usePersistentNumber(STORAGE_KEYS.customAccent, 200, 0, 360);
+  const [backdrop, setBackdrop] = usePersistentNumber(STORAGE_KEYS.backdrop, 70, 0, 100);
+  const [textSize, setTextSize] = usePersistentNumber(STORAGE_KEYS.textSize, 100, 85, 130);
   // כתובת אחת לכל הקלטה לאורך כל חייה, כדי שנגן פעיל לא ייקטע כשמתווספת הקלטה.
   const urls = useRef(new Map<string, string>());
 
@@ -78,7 +110,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.accent = accent;
     document.documentElement.classList.toggle("compact", compact);
-  }, [accent, compact]);
+    const { style: root } = document.documentElement;
+    if (accent === "custom") root.setProperty("--brand", hueColor(accentHue, isDark)); else root.removeProperty("--brand");
+    root.setProperty("--backdrop", String(backdrop / 100));
+    root.fontSize = textSize === 100 ? "" : `${textSize}%`;
+  }, [accent, compact, accentHue, backdrop, textSize, isDark]);
 
   const withUrl = useCallback(({ ownerId: _owner, ...track }: LocalTrack): Track => {
     let url = urls.current.get(track.id);
@@ -153,7 +189,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const value: AppStoreValue = {
     ...apiKeys, apiOpts, customStyles, allStyles, addCustomStyle, removeCustomStyle,
-    draftText, setDraftText, voice, setVoice, style, setStyle, accent, setAccent, compact, setCompact,
+    draftText, setDraftText, voice, setVoice, style, setStyle, accent, setAccent, compact, setCompact, accentHue, setAccentHue, backdrop, setBackdrop, textSize, setTextSize,
     ownerId, tracks, addTrack, renameTrack, removeTrack, clearTracks, storageReady,
   };
   return <AppStoreContext.Provider value={value}>{children}</AppStoreContext.Provider>;

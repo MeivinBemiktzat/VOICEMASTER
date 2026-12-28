@@ -7,7 +7,7 @@ const { trimHistory } = await import("../src/lib/agent/agent");
 const { runTool } = await import("../src/lib/agent/tools");
 const { getStudio, undo } = await import("../src/lib/studio/store");
 
-const ctx = { host: () => ({}) as never, signal: new AbortController().signal, progress: () => undefined, depth: 0 };
+const ctx = { host: () => ({}) as never, signal: new AbortController().signal, progress: () => undefined, confirm: async () => false, depth: 0 };
 const run = (name: string, args: unknown) => runTool(allTools(), name, args, ctx);
 beforeEach(() => { deleteCustomTool("two_tracks"); });
 

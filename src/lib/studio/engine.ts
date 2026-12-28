@@ -1,6 +1,6 @@
-import { clipDuration, clipEnd, projectEnd, PEAK_RATE, type Clip, type Project, type Source, type StudioTrack } from "./types";
+import { clipDuration, clipEnd, patternIdOf, projectEnd, usableDuration, PEAK_RATE, type Clip, type ClipEffectRef, type Project, type Source, type StudioTrack } from "./types";
 import { activeRegions, computePeaks, dbToGain, pitchShift, timeStretch } from "./dsp";
-import { applyBufferEffects, buildEffectChain, effectTail, hasBufferEffects, impulse } from "./effects";
+import { applyBufferEffects, buildEffectChain, effectTail, hasBufferEffects, impulse, isLiveEffect } from "./effects";
 
 export const RATE = 44100;
 let shared: AudioContext | null = null;
@@ -50,7 +50,7 @@ const needsProcessing = (clip: Clip) => clip.pitch !== 0 || (clip.keepPitch && M
 export async function prepareClip(clip: Clip, source: Source): Promise<Prepared> {
   const buffer = await sourceBuffer(source);
   if (!needsProcessing(clip)) return { buffer, offset: clip.offset, rate: clip.speed };
-  const key = [clip.sourceId, clip.offset.toFixed(4), clip.length.toFixed(4), clip.speed.toFixed(3), clip.keepPitch, clip.pitch, JSON.stringify(clip.effects)].join("|");
+  const key = [source.id, clip.offset.toFixed(4), clip.length.toFixed(4), clip.speed.toFixed(3), clip.keepPitch, clip.pitch, JSON.stringify(clip.effects)].join("|");
   let promise = prepared.get(key);
   if (!promise) {
     promise = (async () => {
@@ -133,15 +133,38 @@ export function duckPoints(regions: Array<[number, number]>, amountDb: number): 
   return points;
 }
 
+/** קליפ שמגיע עד סוף התבנית ממשיך עם זנב ההדהוד שלה, גם מעל הקליפ הבא. */
+export function ringOut(clip: Clip, source: Source): Clip {
+  if (!source.tail || !patternIdOf(clip) || clip.fadeOut > 0 || clip.offset + clip.length < usableDuration(source) - 0.02) return clip;
+  return { ...clip, length: source.duration - clip.offset };
+}
+
 // ───────────── מיקסר ─────────────
 
-interface Strip { input: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode; comp: DynamicsCompressorNode; pan: StereoPannerNode; duck: GainNode; volume: GainNode; send: GainNode; meter: AnalyserNode | null }
+interface Strip { input: GainNode; cut: BiquadFilterNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode; comp: DynamicsCompressorNode; pan: StereoPannerNode; fx: Inserts; duck: GainNode; auto: GainNode; volume: GainNode; send: GainNode; meter: AnalyserNode | null }
+
+/** שרשרת אפקטים על ערוץ שלם. נבנית מחדש רק כשהרשימה השתנתה. */
+class Inserts {
+  readonly input: GainNode; readonly output: GainNode;
+  private key = ""; private oscillators: OscillatorNode[] = [];
+  constructor(private ctx: BaseAudioContext) { this.input = ctx.createGain(); this.output = ctx.createGain(); this.input.connect(this.output); }
+  update(refs: ClipEffectRef[]) {
+    const live = refs.filter((r) => isLiveEffect(r.type)), key = JSON.stringify(live);
+    if (key === (this.key || "[]")) return;
+    this.key = key; this.release(); this.input.disconnect();
+    const chain = live.length ? buildEffectChain(this.ctx, live, this.oscillators) : null;
+    if (chain) { this.input.connect(chain.input); chain.output.connect(this.output); } else this.input.connect(this.output);
+    this.oscillators.forEach((o) => o.start());
+  }
+  release() { this.oscillators.forEach((o) => { try { o.stop(); } catch { /* כבר נעצר */ } }); this.oscillators = []; }
+}
 
 export class Mixer {
   readonly strips = new Map<string, Strip>();
   readonly master: GainNode;
   readonly meter: AnalyserNode;
   private limiter: DynamicsCompressorNode;
+  private fx: Inserts;
   private reverb: ConvolverNode;
   private live = new Set<{ stop: (at?: number) => void }>();
 
@@ -152,7 +175,8 @@ export class Mixer {
     this.meter = ctx.createAnalyser(); this.meter.fftSize = 1024;
     this.reverb = ctx.createConvolver(); this.reverb.buffer = impulse(ctx, 2.4);
     this.reverb.connect(this.master);
-    this.master.connect(this.limiter); this.limiter.connect(this.meter); this.meter.connect(ctx.destination);
+    this.fx = new Inserts(ctx);
+    this.master.connect(this.fx.input); this.fx.output.connect(this.limiter); this.limiter.connect(this.meter); this.meter.connect(ctx.destination);
   }
 
   update(project: Project, smooth = true) {
@@ -161,6 +185,7 @@ export class Mixer {
     };
     const solo = project.tracks.some((t) => t.solo);
     set(this.master.gain, project.master.volume);
+    this.fx.update(project.master.effects);
     // מגביל: ב-DynamicsCompressor יחס 1 הוא מעבר חופשי.
     this.limiter.threshold.value = project.master.limiter ? -1.5 : 0;
     this.limiter.ratio.value = project.master.limiter ? 20 : 1;
@@ -169,7 +194,8 @@ export class Mixer {
       set(strip.volume.gain, track.mute || (solo && !track.solo) ? 0 : track.volume);
       set(strip.pan.pan, track.pan);
       set(strip.low.gain, track.low); set(strip.mid.gain, track.mid); set(strip.high.gain, track.high);
-      set(strip.send.gain, track.reverb);
+      set(strip.send.gain, track.reverb); set(strip.cut.frequency, track.lowCut || 10);
+      strip.fx.update(track.effects);
       strip.comp.threshold.value = -34 * track.compress; strip.comp.ratio.value = 1 + 5 * track.compress;
     }
   }
@@ -177,13 +203,14 @@ export class Mixer {
   private addStrip(track: StudioTrack): Strip {
     const { ctx } = this, filter = (type: BiquadFilterType, freq: number) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; return f; };
     const strip: Strip = {
-      input: ctx.createGain(), low: filter("lowshelf", 180), mid: filter("peaking", 1400), high: filter("highshelf", 5500),
+      input: ctx.createGain(), cut: filter("highpass", 10), fx: new Inserts(ctx), auto: ctx.createGain(), low: filter("lowshelf", 180), mid: filter("peaking", 1400), high: filter("highshelf", 5500),
       comp: ctx.createDynamicsCompressor(), pan: ctx.createStereoPanner(), duck: ctx.createGain(), volume: ctx.createGain(), send: ctx.createGain(),
       meter: this.withMeters ? ctx.createAnalyser() : null,
     };
     strip.mid.Q.value = 0.8; strip.comp.knee.value = 10; strip.comp.attack.value = 0.006; strip.comp.release.value = 0.18;
-    const order: AudioNode[] = [strip.input, strip.low, strip.mid, strip.high, strip.comp, strip.duck, strip.volume, strip.pan];
+    const order: AudioNode[] = [strip.input, strip.cut, strip.low, strip.mid, strip.high, strip.comp, strip.fx.input];
     order.reduce((a, b) => { a.connect(b); return b; });
+    [strip.duck, strip.auto, strip.volume, strip.pan].reduce<AudioNode>((a, b) => { a.connect(b); return b; }, strip.fx.output);
     strip.pan.connect(this.master); strip.pan.connect(strip.send); strip.send.connect(this.reverb);
     if (strip.meter) { strip.meter.fftSize = 512; strip.pan.connect(strip.meter); }
     this.strips.set(track.id, strip);
@@ -196,15 +223,17 @@ export class Mixer {
     for (const clip of project.clips) {
       const source = sources.get(clip.sourceId);
       if (!source || clip.muted || clipEnd(clip) <= from()) continue;
-      items.push({ clip, ready: await prepareClip(clip, source) });
+      items.push({ clip: ringOut(clip, source), ready: await prepareClip(ringOut(clip, source), source) });
     }
     if (!isCurrent()) return;
     const at = when(), start = from();
     this.stopClips(at);
     const regions = project.tracks.some((t) => t.duck > 0) ? speechRegions(project, sources) : [];
     for (const track of project.tracks) {
-      const param = this.strips.get(track.id)?.duck.gain;
-      if (!param) continue;
+      const strip = this.strips.get(track.id), param = strip?.duck.gain;
+      if (!strip || !param) continue;
+      strip.auto.gain.cancelScheduledValues(0);
+      if (track.automation.length) automate(strip.auto.gain, track.automation.map((p): Point => [p.time, p.value]), at, start); else strip.auto.gain.setValueAtTime(1, at);
       param.cancelScheduledValues(0);
       if (track.duck > 0 && regions.length) automate(param, duckPoints(regions, track.duck), at, start); else param.setValueAtTime(1, at);
     }
@@ -239,16 +268,23 @@ export class Mixer {
   }
 
   stopClips(at?: number) { [...this.live].forEach((h) => h.stop(at)); }
-  dispose() { this.stopClips(); this.master.disconnect(); this.limiter.disconnect(); this.meter.disconnect(); this.reverb.disconnect(); this.strips.forEach((s) => s.pan.disconnect()); this.strips.clear(); }
+  dispose() { this.stopClips(); this.fx.release(); this.strips.forEach((s) => s.fx.release()); this.master.disconnect(); this.limiter.disconnect(); this.meter.disconnect(); this.reverb.disconnect(); this.strips.forEach((s) => s.pan.disconnect()); this.strips.clear(); }
 }
 
 // ───────────── רינדור ─────────────
+
+/** כמה זמן המיקס ממשיך להישמע אחרי הקליפ האחרון. */
+export function projectTail(project: Project): number {
+  const end = projectEnd(project), used = new Set(project.clips.map((c) => c.trackId));
+  return Math.min(6, Math.max(0, project.tracks.some((t) => t.reverb > 0 && used.has(t.id)) ? 2 : 0, effectTail(project.master.effects), ...project.tracks.filter((t) => used.has(t.id)).map((t) => effectTail(t.effects)),
+    ...project.clips.map((c) => Math.max(0, clipEnd(c) + Math.max(effectTail(c.effects), patternIdOf(c) ? 1 : 0) - end))));
+}
 
 export interface RenderOptions { range?: { start: number; end: number } | null; /** בלי עיבודי ערוץ ומאסטר, לאיחוד קליפים */ dry?: boolean; tail?: boolean }
 
 export async function renderProject(project: Project, sources: Map<string, Source>, options: RenderOptions = {}): Promise<AudioBuffer> {
   const end = projectEnd(project), start = options.range?.start ?? 0;
-  const tail = options.tail === false || options.range ? 0 : Math.max(project.tracks.some((t) => t.reverb > 0) ? 2 : 0, ...project.clips.map((c) => Math.max(0, clipEnd(c) + effectTail(c.effects) - end)), 0);
+  const tail = options.tail === false || options.range ? 0 : Math.max(projectTail(project), 0);
   const seconds = Math.min(options.range?.end ?? end, end) - start + tail;
   if (!(seconds > 0)) throw new Error("אין אודיו לייצוא. הוסיפו קליפים לציר הזמן.");
   if (seconds > 60 * 60) throw new Error("הפרויקט ארוך משעה. ייצאו אותו בחלקים באמצעות סימון טווח.");
@@ -257,7 +293,7 @@ export async function renderProject(project: Project, sources: Map<string, Sourc
   catch { throw new Error("אין מספיק זיכרון לייצוא באורך הזה. ייצאו טווח קצר יותר."); }
   const mixer = new Mixer(ctx, false);
   const flat: Project = options.dry
-    ? { ...project, master: { volume: 1, limiter: false }, tracks: project.tracks.map((t) => ({ ...t, volume: 1, pan: 0, mute: false, solo: false, low: 0, mid: 0, high: 0, compress: 0, reverb: 0, duck: 0 })) }
+    ? { ...project, master: { volume: 1, limiter: false, effects: [] }, tracks: project.tracks.map((t) => ({ ...t, volume: 1, pan: 0, mute: false, solo: false, low: 0, mid: 0, high: 0, compress: 0, reverb: 0, duck: 0, lowCut: 0, effects: [], automation: [] })) }
     : project;
   mixer.update(flat, false);
   await mixer.schedule(flat, sources, () => 0, () => start);

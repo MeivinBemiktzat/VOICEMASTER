@@ -16,6 +16,10 @@
   --shadow: 23 25 60;
   color-scheme: light;
 }
+html { --backdrop: 0.7; }
+html[data-accent="teal"] { --brand: 12 116 112; }
+html[data-accent="rose"] { --brand: 176 42 82; }
+html[data-accent="green"] { --brand: 26 116 66; }
 html[data-accent="violet"] { --brand: 118 66 214; }
 html[data-accent="sun"] { --brand: 150 92 6; }
 
@@ -33,15 +37,18 @@ html[data-accent="sun"] { --brand: 150 92 6; }
   --shadow: 0 0 0;
   color-scheme: dark;
 }
+html.dark[data-accent="teal"] { --brand: 84 208 200; }
+html.dark[data-accent="rose"] { --brand: 255 138 168; }
+html.dark[data-accent="green"] { --brand: 110 214 148; }
 html.dark[data-accent="violet"] { --brand: 184 148 255; }
 html.dark[data-accent="sun"] { --brand: 245 184 72; }
 
 html.compact .card { padding: 0.85rem; }
 html.compact .page { padding-top: 1rem; padding-bottom: 1rem; }
 
-html { overflow-x: clip; }
+html { overflow-x: clip; background: rgb(var(--bg)); }
 body {
-  @apply bg-bg font-body text-ink antialiased;
+  @apply font-body text-ink antialiased;
   overflow-x: clip;
 }
 ::selection { background: rgb(var(--brand) / 0.28); }
@@ -67,7 +74,10 @@ body {
     @apply w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-mute/80
       focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25;
   }
-  .card { @apply rounded-xl border border-line bg-surface p-5; }
+  .glass { background: rgb(var(--surface) / 0.84); border: 1px solid rgb(var(--line) / 0.8); backdrop-filter: blur(14px); }
+  .glass:has([aria-expanded="true"]) { position: relative; z-index: 30; }
+  .pane { background: rgb(var(--surface) / 0.9); }
+  .card { @apply glass rounded-xl p-5; }
   .label { @apply mb-1.5 block text-xs font-bold text-mute; }
   .segmented { @apply inline-flex rounded-lg bg-soft p-1; }
   .segmented > button { @apply rounded-md px-3 py-1.5 text-xs font-bold text-mute transition-colors hover:text-ink; }
@@ -83,12 +93,17 @@ body {
 .scroll-thin { scrollbar-width: thin; scrollbar-color: rgb(var(--line)) transparent; }
 audio { max-width: 100%; height: 38px; }
 
-.home-hero {
-  background: linear-gradient(to left, rgb(6 5 24) 35%, rgb(6 5 24 / 0.25) 75%), url("/hero-dark.webp") left center / cover no-repeat rgb(6 5 24);
-}
-@media (max-width: 767px) {
-  .home-hero { background: linear-gradient(rgb(6 5 24 / 0.74), rgb(6 5 24 / 0.9)), url("/hero-dark.webp") left center / cover no-repeat rgb(6 5 24); }
-}
+/* תמונת הרקע פרוסה על כל האתר, ומתחלפת עם מצב התצוגה. */
+.backdrop { position: fixed; inset: 0; z-index: -1; background: rgb(var(--bg)); overflow: hidden; pointer-events: none; }
+.backdrop::before { content: ""; position: absolute; inset: 0; background: url("/bg-light.webp") left center / cover no-repeat; opacity: var(--backdrop); }
+.dark .backdrop::before { background-image: url("/bg-dark.webp"); }
+/* בעמודי עבודה הרקע נסוג מעט, כדי שהטקסט יישאר חד. */
+.backdrop::after { content: ""; position: absolute; inset: 0; background: rgb(var(--bg)); opacity: 0; transition: opacity 0.4s; }
+.backdrop[data-view="work"]::after { opacity: 0.35; }
+.backdrop[data-view="studio"]::after { opacity: 0.2; }
+@media (max-width: 1023px) { .backdrop::after { opacity: 0.5; } .backdrop[data-view]::after { opacity: 0.62; } }
+.fader { writing-mode: vertical-lr; direction: rtl; width: 22px; height: auto; min-height: 80px; }
+.hue-range { appearance: none; height: 10px; border-radius: 99px; background: linear-gradient(to left, hsl(0 70% 55%), hsl(60 70% 55%), hsl(120 70% 55%), hsl(180 70% 55%), hsl(240 70% 55%), hsl(300 70% 55%), hsl(360 70% 55%)); }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

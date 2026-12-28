@@ -27,6 +27,14 @@ function getClient(){
   return client;
 }
 const isNotFound=(e:any)=>e?.name==="NoSuchKey"||e?.name==="NotFound"||(e?.$metadata?.httpStatusCode===404&&e?.name!=="NoSuchBucket");
+/** רמז לסיבה שהמפתח נדחה, לפי הצורה בלבד. הערך עצמו לעולם לא נכתב ליומן. */
+export function credentialHint(){
+  const id=env("HF_S3_ACCESS_KEY_ID"),key=env("HF_S3_SECRET_ACCESS_KEY");
+  if(id.startsWith("hf_"))return "HF_S3_ACCESS_KEY_ID holds a regular Hugging Face token (hf_...), not an S3 access key ID (HFAK...)";
+  if(key.startsWith("HFAK"))return "the access key ID and the secret look swapped";
+  if(!id.startsWith("HFAK"))return "HF_S3_ACCESS_KEY_ID does not start with HFAK, so it is not a Hugging Face S3 key";
+  return "the key format is valid, so the key was revoked, or its token was deleted or refreshed";
+}
 /** כל פנייה לאחסון עוברת כאן, כדי שתקלת תשתית תסווג תמיד באותה צורה. */
 async function send(command:any):Promise<any>{
   const s3=getClient();
@@ -34,7 +42,7 @@ async function send(command:any):Promise<any>{
   catch(error:any){
     if(isNotFound(error))throw error;
     const name=String(error?.name||error?.Code||"UnknownError");
-    if(CREDENTIAL_ERRORS.has(name))throw new StorageError("STORAGE_CREDENTIALS",`Hugging Face S3 rejected the configured credentials (${name}). Generate new S3 credentials at https://huggingface.co/settings/tokens, update HF_S3_ACCESS_KEY_ID and HF_S3_SECRET_ACCESS_KEY in Vercel, then redeploy.`,error);
+    if(CREDENTIAL_ERRORS.has(name))throw new StorageError("STORAGE_CREDENTIALS",`Hugging Face S3 rejected the configured credentials (${name}): ${credentialHint()}. Generate new S3 credentials at https://huggingface.co/settings/tokens, update HF_S3_ACCESS_KEY_ID and HF_S3_SECRET_ACCESS_KEY in Vercel, then redeploy.`,error);
     throw new StorageError("STORAGE_UNAVAILABLE",`Storage request failed (${name}): ${error?.message||"unknown"}`,error);
   }
 }

@@ -1,13 +1,24 @@
 import { useSyncExternalStore } from "react";
-import { clipDuration, clipEnd, MAX_PROJECT_SECONDS, PEAK_RATE, projectEnd, type Clip, type ClipKind, type Project, type Range, type Source, type StudioTrack, type TrackRole } from "./types";
+import { clipDuration, clipEnd, patternIdOf, patternSeconds, PATTERN_PREFIX, usableDuration, MAX_PROJECT_SECONDS, PEAK_RATE, projectEnd, type Clip, type ClipKind, type Project, type Range, type Pattern, type Source, type StudioTrack, type TrackRole } from "./types";
 import * as edits from "./edits";
 import * as db from "./db";
 import { activeRegions, loudnessGain } from "./dsp";
 import { channelsOf, decodeBlob, peaksOf, primeSource, releaseSources, renderProject, sourceBuffer } from "./engine";
+import { PATTERN_TAIL, renderPattern } from "./instruments";
+import { makePattern } from "./patterns";
 import { encodeWavChannels } from "../audio/wav";
 import { LOCAL_OWNER, storageMessage } from "../localTracks";
 
-export type Tool = "select" | "razor";
+export type Tool = "select" | "razor" | "draw" | "erase" | "mute" | "slip";
+export type Dock = "mixer" | "rack" | "piano" | "sound";
+export type SnapMode = "auto" | "bar" | "beat" | "step" | "second";
+export interface StudioView {
+  dock: Dock | null; browser: boolean; inspector: boolean; ruler: "time" | "bars"; snapTo: SnapMode; lane: number;
+  automation: boolean; metronome: boolean; countIn: boolean; overview: boolean;
+}
+const VIEW_KEY = "voicemaster_studio_view";
+const DEFAULT_VIEW: StudioView = { dock: null, browser: true, inspector: true, ruler: "time", snapTo: "auto", lane: 72, automation: false, metronome: false, countIn: false, overview: true };
+function readView(): StudioView { try { return { ...DEFAULT_VIEW, ...JSON.parse(localStorage.getItem(VIEW_KEY) || "{}"), metronome: false }; } catch { return DEFAULT_VIEW; } }
 export type SaveState = "saved" | "saving" | "error";
 
 export interface StudioState {
@@ -25,12 +36,15 @@ export interface StudioState {
   canRedo: string | null;
   save: SaveState;
   clipboard: Clip[];
+  view: StudioView;
+  activePattern: string | null;
+  activeChannel: string | null;
 }
 
 const listeners = new Set<() => void>();
 let state: StudioState = {
   ready: false, project: edits.makeProject(LOCAL_OWNER), sources: new Map(), selection: [], selectedTrack: null, range: null,
-  tool: "select", snap: true, zoom: 40, busy: null, canUndo: null, canRedo: null, save: "saved", clipboard: [],
+  tool: "select", snap: true, zoom: 40, busy: null, canUndo: null, canRedo: null, save: "saved", clipboard: [], view: readView(), activePattern: null, activeChannel: null,
 };
 type Entry = { label: string; project: Project };
 let undoStack: Entry[] = [], redoStack: Entry[] = [], gesture: Entry | null = null;
@@ -41,7 +55,105 @@ export const useStudio = () => useSyncExternalStore(subscribeStudio, getStudio);
 
 export function setStudio(patch: Partial<StudioState>) {
   state = { ...state, ...patch };
+  if (patch.project || patch.ready) queuePatterns();
   listeners.forEach((listener) => listener());
+}
+export function setView(patch: Partial<StudioView>) {
+  setStudio({ view: { ...state.view, ...patch } });
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify(state.view)); } catch { /* אחסון חסום */ }
+}
+
+// ───────────── תבניות נגינה ─────────────
+// התבנית שמורה כתווים. האודיו שלה נוצר כאן ברקע בכל שינוי, ומוחלף במקורות תחת מזהה קבוע.
+
+const signatures = new Map<string, string>(), rendered = new Map<string, Source>();
+let patternTimer: ReturnType<typeof setTimeout> | undefined, patternJobs: Promise<unknown> = Promise.resolve(), patternCount = 0;
+const signature = (p: Pattern, project: Project) => JSON.stringify([project.bpm, project.beats, p.bars, p.swing, p.channels.map(({ id: _id, name: _name, ...rest }) => rest)]);
+
+const samples = new Map<string, Promise<Source | undefined>>();
+export function loadSample(id: string): Promise<Source | undefined> {
+  const known = state.sources.get(id);
+  if (known) return Promise.resolve(known);
+  let promise = samples.get(id);
+  if (!promise) { promise = db.loadSource(id); samples.set(id, promise); }
+  return promise;
+}
+const sampleBuffer = async (id: string) => { const source = await loadSample(id); return source && sourceBuffer(source); };
+
+let checked: Project | null = null;
+function queuePatterns() {
+  if (typeof OfflineAudioContext === "undefined") return;
+  const { project } = state, unchanged = checked && signatures.size >= project.patterns.length && checked.patterns === project.patterns && checked.bpm === project.bpm && checked.beats === project.beats;
+  checked = project;
+  if (unchanged) return;
+  if (!state.project.patterns.some((p) => signatures.get(p.id) !== signature(p, state.project))) return;
+  clearTimeout(patternTimer);
+  patternTimer = setTimeout(renderPatterns, 90);
+}
+function renderPatterns() {
+  clearTimeout(patternTimer);
+  const { project } = state;
+  for (const pattern of project.patterns) {
+    const wanted = signature(pattern, project);
+    if (signatures.get(pattern.id) === wanted) continue;
+    signatures.set(pattern.id, wanted);
+    patternJobs = patternJobs.then(async () => {
+      if (signatures.get(pattern.id) !== wanted) return;
+      let source = rendered.get(wanted);
+      if (!source) {
+        const buffer = await renderPattern(pattern, project, sampleBuffer);
+        source = { id: `${PATTERN_PREFIX}${pattern.id}#${++patternCount}`, name: pattern.name, kind: "pattern", blob: new Blob(), duration: buffer.duration, tail: PATTERN_TAIL, peaks: peaksOf(buffer), createdAt: Date.now() };
+        primeSource(source.id, buffer); rendered.set(wanted, source);
+        if (rendered.size > 40) { const oldest = rendered.keys().next().value!; if (![...signatures.values()].includes(oldest)) rendered.delete(oldest); }
+      }
+      if (signatures.get(pattern.id) === wanted) setStudio({ sources: new Map(state.sources).set(PATTERN_PREFIX + pattern.id, source) });
+    }).catch((error) => { signatures.delete(pattern.id); console.error("[VoiceMaster][pattern]", error); });
+  }
+}
+/** מסתיים כשכל התבניות מעודכנות. נקרא לפני השמעה וייצוא. */
+export async function patternsReady(): Promise<void> {
+  if (typeof OfflineAudioContext === "undefined") return;
+  renderPatterns();
+  await patternJobs;
+}
+export const patternById = (id: string | null) => state.project.patterns.find((p) => p.id === id);
+export const activePattern = () => patternById(state.activePattern) ?? state.project.patterns[0];
+
+export function addPattern(pattern: Pattern = makePattern(`תבנית ${state.project.patterns.length + 1}`)): Pattern {
+  commit("תבנית חדשה", (p) => ({ ...p, patterns: [...p.patterns, pattern] }));
+  setStudio({ activePattern: pattern.id, activeChannel: pattern.channels[0]?.id ?? null });
+  return pattern;
+}
+export function removePattern(id: string) {
+  commit("מחיקת תבנית", (p) => ({ ...p, patterns: p.patterns.filter((x) => x.id !== id), clips: p.clips.filter((c) => patternIdOf(c) !== id) }));
+  if (state.activePattern === id) setStudio({ activePattern: state.project.patterns[0]?.id ?? null, activeChannel: null });
+}
+/** מציב תבנית על הציר, כמה פעמים ברצף. */
+export function placePattern(id: string, options: { start?: number; trackId?: string; repeat?: number } = {}): Clip[] {
+  const pattern = patternById(id);
+  if (!pattern) throw new Error("התבנית לא נמצאה.");
+  let project = state.project;
+  const length = patternSeconds(pattern, project), sourceId = PATTERN_PREFIX + id, repeat = Math.max(1, Math.min(200, Math.round(options.repeat ?? 1)));
+  const mine = project.clips.filter((c) => c.sourceId === sourceId), last = mine[mine.length - 1];
+  const start = Math.max(0, options.start ?? (last ? Math.max(...mine.map(clipEnd)) : 0)), end = start + length * repeat;
+  const free = (trackId: string) => !project.clips.some((c) => c.trackId === trackId && c.start < end - 0.01 && clipEnd(c) > start + 0.01);
+  let trackId = project.tracks.find((t) => t.id === options.trackId)?.id ?? (last && free(last.trackId) ? last.trackId : project.tracks.find((t) => t.role === "music" && free(t.id))?.id);
+  if (!trackId) { const track = edits.makeTrack("music", project, pattern.name); project = { ...project, tracks: [...project.tracks, track] }; trackId = track.id; }
+  const clips = Array.from({ length: repeat }, (_, i): Clip => ({
+    id: edits.newId(), trackId, sourceId, name: pattern.name, kind: "pattern", start: start + i * length, offset: 0, length,
+    speed: 1, keepPitch: false, pitch: 0, gain: 1, fadeIn: 0, fadeOut: 0, muted: false, effects: [],
+  }));
+  commit(`הוספת ${pattern.name}`, () => ({ ...project, clips: [...project.clips, ...clips] }));
+  select(clips.map((c) => c.id));
+  return clips;
+}
+/** מנתק קליפ מהתבנית המשותפת, כדי לשנות רק אותו. */
+export function makeUnique(clipId: string) {
+  const clip = clipById(clipId), pattern = clip && patternById(patternIdOf(clip));
+  if (!clip || !pattern) throw new Error("הקליפ אינו תבנית.");
+  const copy: Pattern = { ...pattern, id: edits.newId(), name: `${pattern.name} (וריאציה)`, channels: pattern.channels.map((c) => ({ ...c, id: edits.newId() })) };
+  commit("וריאציה חדשה", (p) => ({ ...edits.mapClips(p, [clipId], (c) => ({ ...c, sourceId: PATTERN_PREFIX + copy.id, name: copy.name })), patterns: [...p.patterns, copy] }));
+  setStudio({ activePattern: copy.id, activeChannel: copy.channels[0]?.id ?? null });
 }
 const historyFlags = () => ({ canUndo: undoStack[undoStack.length - 1]?.label ?? null, canRedo: redoStack[redoStack.length - 1]?.label ?? null });
 
@@ -63,7 +175,8 @@ export function flushSave(): Promise<void> {
   pendingSave = pendingSave.then(async () => {
     try {
       await db.saveProject(project);
-      localStorage.setItem(`${LAST_PROJECT}:${project.ownerId}`, project.id);
+      try { localStorage.setItem(`${LAST_PROJECT}:${project.ownerId}`, project.id); } catch { /* הפרויקט עצמו נשמר */ }
+      tabs?.postMessage(project.id);
       if (state.project === project) setStudio({ save: "saved" });
     } catch (error) {
       console.error("[VoiceMaster][studio] save failed", error);
@@ -72,6 +185,12 @@ export function flushSave(): Promise<void> {
   });
   return pendingSave;
 }
+// אותו פרויקט פתוח בשתי לשוניות: הלשונית שאינה באמצע עריכה טוענת את הגרסה שנשמרה, במקום לדרוס אותה אחר כך.
+const tabs = typeof window !== "undefined" && "BroadcastChannel" in window ? new BroadcastChannel("voicemaster_studio") : null;
+tabs?.addEventListener("message", ({ data }) => {
+  if (data !== state.project.id || !state.ready || state.save !== "saved" || gesture) return;
+  void db.allProjects().then((all) => { const fresh = all.find((p) => p.id === data); if (fresh && fresh.id === state.project.id && fresh.updatedAt > state.project.updatedAt && state.save === "saved") return activate(fresh); }).catch(() => undefined);
+});
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => { if (state.save === "saving") void flushSave(); });
 }
@@ -85,6 +204,7 @@ function apply(project: Project) {
     project: { ...project, updatedAt: Date.now() },
     selection: state.selection.every((id) => ids.has(id)) ? state.selection : state.selection.filter((id) => ids.has(id)),
     selectedTrack: project.tracks.some((t) => t.id === state.selectedTrack) ? state.selectedTrack : null,
+    activePattern: project.patterns.some((p) => p.id === state.activePattern) ? state.activePattern : project.patterns[0]?.id ?? null,
   });
   queueSave();
 }
@@ -104,7 +224,7 @@ export function gestureUpdate(change: (project: Project) => Project) { apply(cha
 export function endGesture() {
   const entry = gesture;
   gesture = null;
-  if (!entry || entry.project.clips === state.project.clips && entry.project.tracks === state.project.tracks && entry.project.master === state.project.master) return;
+  if (!entry || entry.project.clips === state.project.clips && entry.project.tracks === state.project.tracks && entry.project.master === state.project.master && entry.project.patterns === state.project.patterns && entry.project.bpm === state.project.bpm && entry.project.markers === state.project.markers) return;
   undoStack = [...undoStack.slice(-HISTORY_LIMIT + 1), entry];
   redoStack = [];
   setStudio(historyFlags());
@@ -126,19 +246,22 @@ export const redo = () => step(redoStack, undoStack);
 // ───────────── פרויקטים ─────────────
 
 let openToken = 0;
-async function activate(project: Project) {
+async function activate(raw: Project) {
+  const project = edits.upgradeProject(raw);
   const token = ++openToken, sources = new Map<string, Source>();
-  for (const id of new Set(project.clips.map((c) => c.sourceId))) {
+  const patterns = new Set(project.patterns.map((p) => PATTERN_PREFIX + p.id)), alive = (c: Clip) => (patternIdOf(c) ? patterns.has(c.sourceId) : sources.has(c.sourceId));
+  for (const id of new Set(project.clips.filter((c) => !patternIdOf(c)).map((c) => c.sourceId))) {
     const source = await db.loadSource(id);
     if (source) sources.set(id, source);
   }
   if (token !== openToken) return;
-  const missing = project.clips.filter((c) => !sources.has(c.sourceId)).length;
-  undoStack = []; redoStack = []; gesture = null;
-  releaseSources(new Set(sources.keys()));
+  const missing = project.clips.filter((c) => !alive(c)).length;
+  undoStack = []; redoStack = []; gesture = null; signatures.clear();
+  rendered.clear(); samples.clear(); releaseSources(new Set(sources.keys()));
   setStudio({
     ready: true, sources, selection: [], selectedTrack: null, range: null, save: "saved", ...historyFlags(),
-    project: missing ? { ...project, clips: project.clips.filter((c) => sources.has(c.sourceId)) } : project,
+    project: missing ? { ...project, clips: project.clips.filter(alive) } : project,
+    activePattern: project.patterns[0]?.id ?? null, activeChannel: project.patterns[0]?.channels[0]?.id ?? null,
   });
   if (missing) console.warn(`[VoiceMaster][studio] ${missing} clips lost their audio`);
 }
@@ -202,7 +325,9 @@ export function renameProject(name: string) {
 
 export async function addSource(input: { blob: Blob; name: string; kind: ClipKind; origin?: string }): Promise<Source> {
   await opening;
-  if (input.origin) for (const source of state.sources.values()) if (source.origin === input.origin) return source;
+  const same = [...state.sources.values()].find((s) => s.blob.size > 0 && (input.origin ? s.origin === input.origin : s.name === input.name && s.kind === input.kind && s.blob.size === input.blob.size));
+  // אותו קובץ נשמר פעם אחת בלבד, גם אם מוסיפים אותו לציר כמה פעמים.
+  if (same && (input.origin || await sameBytes(same.blob, input.blob))) return same;
   const buffer = await decodeBlob(input.blob);
   if (buffer.duration < MIN_SOURCE) throw new Error("קובץ השמע קצר מדי או ריק.");
   if (buffer.duration > MAX_PROJECT_SECONDS) throw new Error("אפשר להוסיף קובץ של עד שעה.");
@@ -213,9 +338,20 @@ export async function addSource(input: { blob: Blob; name: string; kind: ClipKin
   return source;
 }
 const MIN_SOURCE = 0.03;
+async function sameBytes(a: Blob, b: Blob): Promise<boolean> {
+  const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map((v) => new Uint8Array(v));
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+}
+/** מוסיף הקלטה מהספרייה, ואם היא כבר על הציר רק מסמן אותה, כדי לא ליצור עותק כפול. */
+export async function openInStudio(track: { id: string; blob: Blob; title: string; kind: ClipKind }): Promise<{ clip: Clip; existed: boolean }> {
+  await opening;
+  const origin = `track:${track.id}`, source = [...state.sources.values()].find((s) => s.origin === origin), clip = source && state.project.clips.find((c) => c.sourceId === source.id);
+  if (clip) { select([clip.id]); return { clip, existed: true }; }
+  return { clip: await addAudio({ blob: track.blob, name: track.title, kind: track.kind, origin }), existed: false };
+}
 
 export const roleOf = (kind: ClipKind): TrackRole =>
-  kind === "music" ? "music" : kind === "effect" ? "effect" : kind === "narration" || kind === "podcast" || kind === "recording" ? "voice" : "audio";
+  kind === "music" || kind === "pattern" ? "music" : kind === "effect" ? "effect" : kind === "narration" || kind === "podcast" || kind === "recording" ? "voice" : "audio";
 
 const overlaps = (project: Project, trackId: string, start: number, end: number) =>
   project.clips.some((c) => c.trackId === trackId && c.start < end - 0.01 && clipEnd(c) > start + 0.01);
@@ -315,6 +451,7 @@ export async function busy<T>(label: string, task: () => Promise<T>): Promise<T>
 async function renderClips(ids: string[]) {
   const clips = state.project.clips.filter((c) => ids.includes(c.id));
   if (!clips.length) throw new Error("לא נבחרו קליפים.");
+  await patternsReady();
   const start = Math.min(...clips.map((c) => c.start));
   const buffer = await renderProject({ ...state.project, clips: clips.map((c) => ({ ...c, start: c.start - start })) }, state.sources, { dry: true });
   return { clips, start, buffer };
@@ -323,8 +460,8 @@ async function renderClips(ids: string[]) {
 export const merge = (ids: string[] = state.selection) => busy("ממזג קליפים", async () => {
   const { clips, start, buffer } = await renderClips(ids);
   const first = [...clips].sort((a, b) => a.start - b.start)[0];
-  const source = await addSource({ blob: encodeWavChannels(channelsOf(buffer), buffer.sampleRate), name: clips.length > 1 ? `${first.name} (ממוזג)` : first.name, kind: first.kind });
-  const merged: Clip = { ...first, id: edits.newId(), sourceId: source.id, name: source.name, start, offset: 0, length: source.duration, speed: 1, pitch: 0, gain: 1, fadeIn: 0, fadeOut: 0, effects: [], muted: false };
+  const source = await addSource({ blob: encodeWavChannels(channelsOf(buffer), buffer.sampleRate), name: clips.length > 1 ? `${first.name} (ממוזג)` : first.name, kind: first.kind === "pattern" ? "music" : first.kind });
+  const merged: Clip = { ...first, id: edits.newId(), sourceId: source.id, name: source.name, kind: source.kind, start, offset: 0, length: source.duration, speed: 1, pitch: 0, gain: 1, fadeIn: 0, fadeOut: 0, effects: [], muted: false };
   commit("מיזוג", (p) => ({ ...p, clips: [...p.clips.filter((c) => !ids.includes(c.id)), merged] }));
   select([merged.id]);
   return merged;
@@ -370,7 +507,40 @@ export function fitToProject(id: string, end?: number) {
   if (!clip || !source) throw new Error("הקליפ לא נמצא.");
   const target = end ?? Math.max(0, ...state.project.clips.filter((c) => c.kind !== "music" && c.id !== id).map(clipEnd)) + 1.5;
   if (target <= clip.start + 0.5) throw new Error("אין קריינות להתאים אליה את המוזיקה.");
-  commit("התאמת אורך מוזיקה", (p) => edits.fitClip(p, id, target, source.duration));
+  commit("התאמת אורך מוזיקה", (p) => edits.fitClip(p, id, target, usableDuration(source)));
 }
 export const crossfadeClips = (ids: string[] = state.selection, seconds = 0.6) => commit("מעבר הדרגתי", (p) => edits.crossfade(p, ids, seconds));
-export const renderMix = (range?: { start: number; end: number } | null) => busy("מעבד את המיקס", () => renderProject(state.project, state.sources, { range }));
+export const renderMix = (range?: { start: number; end: number } | null) => busy("מעבד את המיקס", async () => { await patternsReady(); return renderProject(state.project, state.sources, { range }); });
+
+/** מעבד כל ערוץ לקובץ נפרד, כולל האפקטים שלו ובלי עיבודי המאסטר. */
+export const renderStems = (onTrack?: (name: string) => void) => busy("מעבד ערוצים", async () => {
+  await patternsReady();
+  const { project, sources } = state, used = project.tracks.filter((t) => !t.mute && project.clips.some((c) => c.trackId === t.id && !c.muted));
+  if (!used.length) throw new Error("אין ערוצים עם אודיו.");
+  const stems: Array<{ name: string; buffer: AudioBuffer }> = [], end = projectEnd(project);
+  for (const track of used) {
+    onTrack?.(track.name);
+    const only: Project = { ...project, master: { volume: 1, limiter: false, effects: [] }, tracks: project.tracks.map((t) => ({ ...t, solo: false, mute: t.mute || (t.id !== track.id && (t.role !== "voice" || !track.duck)), volume: t.id === track.id ? t.volume : 0, reverb: t.id === track.id ? t.reverb : 0 })) };
+    stems.push({ name: track.name, buffer: await renderProject(only, sources, { range: { start: 0, end } }) });
+  }
+  return stems;
+});
+
+// ───────────── סמנים ─────────────
+export function addMarker(time: number, name?: string) {
+  const marker = { id: edits.newId(), time: Math.max(0, time), name: name?.trim() || `סמן ${state.project.markers.length + 1}` };
+  commit("הוספת סמן", (p) => ({ ...p, markers: [...p.markers, marker].sort((a, b) => a.time - b.time) }));
+  return marker;
+}
+export const removeMarker = (id: string) => commit("מחיקת סמן", (p) => ({ ...p, markers: p.markers.filter((m) => m.id !== id) }));
+
+/** פותח פרויקט שיובא מקובץ, כעותק חדש. */
+export async function importProject(raw: Project, sources: Source[]) {
+  if (state.save === "saving") await flushSave();
+  const ids = new Map(sources.map((s) => [s.id, edits.newId()]));
+  for (const source of sources) await db.saveSource({ ...source, id: ids.get(source.id)! });
+  const swap = (id: string) => ids.get(id) ?? id;
+  await activate({ ...raw, id: edits.newId(), ownerId: state.project.ownerId, createdAt: Date.now(), updatedAt: Date.now(),
+    clips: raw.clips.map((c) => ({ ...c, sourceId: swap(c.sourceId) })), patterns: (raw.patterns ?? []).map((p) => ({ ...p, channels: p.channels.map((c) => (c.sampleId ? { ...c, sampleId: swap(c.sampleId) } : c)) })) });
+  await flushSave();
+}

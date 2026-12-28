@@ -190,3 +190,19 @@ export function joinSpeech(parts: Array<{ audio: PcmAudio; gapAfter: number }>):
   }
   return { samples: out, sampleRate: rate };
 }
+
+/** האם b מתחיל באותו צליל בדיוק כמו a? משווה את עקומות העוצמה של שני הקטעים. */
+function startsWith(b: PcmAudio, a: PcmAudio): boolean {
+  if (a.sampleRate !== b.sampleRate || a.samples.length > b.samples.length * 1.01 || a.samples.length < a.sampleRate * 0.1) return false;
+  const size = Math.round(a.sampleRate * 0.01), count = Math.floor(Math.min(a.samples.length, b.samples.length) / size);
+  let ab = 0, aa = 0, bb = 0;
+  for (let w = 0; w < count; w++) {
+    let x = 0, y = 0;
+    for (let i = w * size; i < (w + 1) * size; i++) { x += Math.abs(a.samples[i]); y += Math.abs(b.samples[i]); }
+    ab += x * y; aa += x * x; bb += y * y;
+  }
+  return aa > 0 && bb > 0 && ab / Math.sqrt(aa * bb) > 0.985;
+}
+/** מסיר בלוקים שחוזרים על אודיו שכבר נמצא בבלוק אחר, כדי שחיבור הבלוקים לא ישמיע את הטקסט פעמיים. */
+export const withoutRepeats = (blocks: PcmAudio[]): PcmAudio[] =>
+  blocks.filter((block, i) => !blocks.some((other, j) => j !== i && startsWith(other, block) && (other.samples.length > block.samples.length || j > i)));

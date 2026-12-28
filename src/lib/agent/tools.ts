@@ -13,6 +13,9 @@ import { styleInstruction } from "../catalogs";
 import { encodeWavChannels } from "../audio/wav";
 import { resample } from "../studio/dsp";
 
+import { siteTools } from "./siteTools";
+import { patternSummary, studioTools } from "./studioTools";
+
 const str = (description: string, options?: string[]): Schema => ({ type: "string", description, ...(options ? { enum: options } : {}) });
 const num = (description: string): Schema => ({ type: "number", description });
 const bool = (description: string): Schema => ({ type: "boolean", description });
@@ -89,7 +92,7 @@ export const builtInTools: AgentTool[] = [
       const { project, selection, range, canUndo } = studio.getStudio(), h = host();
       return {
         page: h.page, project: { name: project.name, duration: round(projectEnd(project)), master_percent: Math.round(project.master.volume * 100) },
-        tracks: project.tracks.map((t) => ({ id: short(t.id), name: t.name, role: t.role, volume_percent: Math.round(t.volume * 100), pan: t.pan, mute: t.mute, solo: t.solo, duck_db: t.duck, compress: t.compress, reverb: t.reverb, eq: [t.low, t.mid, t.high] })),
+        tracks: project.tracks.map((t) => ({ id: short(t.id), name: t.name, role: t.role, volume_percent: Math.round(t.volume * 100), pan: t.pan, mute: t.mute, solo: t.solo, duck_db: t.duck, compress: t.compress, reverb: t.reverb, eq: [t.low, t.mid, t.high], ...(t.effects.length ? { effects: t.effects.map((e) => effectLabel(e.type)) } : {}), ...(t.automation.length ? { automation_points: t.automation.length } : {}) })), bpm: project.bpm, beats: project.beats, loop: project.loop, markers: project.markers.map((m) => ({ name: m.name, time: round(m.time) })), patterns: patternSummary(),
         clips: project.clips.slice(0, 150).map(describeClip), selected: selection.map(short), range, can_undo: canUndo, playback: player.playbackStatus(), playhead: round(player.playhead()),
         library: h.tracks.slice(0, 30).map((t) => ({ id: short(t.id), title: t.title, kind: t.kind, duration: t.duration && round(t.duration) })),
         draft_text: h.draftText.slice(0, 1500), voice: h.voice, style: h.style, logged_in: h.canCreate,
@@ -266,7 +269,7 @@ export const builtInTools: AgentTool[] = [
   },
   { name: "add_track", label: "מוסיף ערוץ", description: "מוסיף ערוץ ריק.", parameters: obj({ role: str("סוג", ["voice", "music", "effect", "audio"]), name: str("שם") }, ["role"]), run: ({ role, name }) => { const t = studio.addTrack(["voice", "music", "effect", "audio"].includes(role) ? role as TrackRole : "audio", name); return { track: short(t.id), name: t.name }; } },
   { name: "delete_track", label: "מוחק ערוץ", description: "מוחק ערוץ וכל הקליפים שבו (ניתן לביטול).", parameters: obj({ track: trackArg }, ["track"]), run: ({ track }) => { studio.removeTrack(resolveTrack(track).id); return summary(); } },
-  { name: "set_master", label: "מכוון את המאסטר", description: "עוצמה כללית ומגביל שמונע צרימה.", parameters: obj({ volume_percent: num("0 עד 150"), limiter: bool("מגביל") }), run: ({ volume_percent, limiter }) => { studio.commit("מאסטר", (p) => ({ ...p, master: { volume: volume_percent === undefined ? p.master.volume : clampTo(volume_percent, 0, 150) / 100, limiter: limiter === undefined ? p.master.limiter : !!limiter } })); return studio.getStudio().project.master; } },
+  { name: "set_master", label: "מכוון את המאסטר", description: "עוצמה כללית ומגביל שמונע צרימה.", parameters: obj({ volume_percent: num("0 עד 150"), limiter: bool("מגביל") }), run: ({ volume_percent, limiter }) => { studio.commit("מאסטר", (p) => ({ ...p, master: { ...p.master, volume: volume_percent === undefined ? p.master.volume : clampTo(volume_percent, 0, 150) / 100, limiter: limiter === undefined ? p.master.limiter : !!limiter } })); return studio.getStudio().project.master; } },
   {
     name: "playback", label: "שולט בהשמעה", description: "מנגן, עוצר או קופץ לזמן.", parameters: obj({ action: str("פעולה", ["play", "stop", "seek"]), time: num("זמן בשניות") }, ["action"]),
     run: async ({ action, time }) => {
@@ -291,8 +294,8 @@ export const builtInTools: AgentTool[] = [
   },
   { name: "undo", label: "מבטל פעולה", description: "מבטל את פעולות העריכה האחרונות באולפן, או מחזיר אותן.", parameters: obj({ steps: num("כמה צעדים"), redo: bool("להחזיר במקום לבטל") }), run: ({ steps, redo }) => { let done = 0; for (let i = 0; i < clampTo(steps ?? 1, 1, 50); i++) { if (!(redo ? studio.redo() : studio.undo())) break; done++; } return { steps: done, ...summary() }; } },
   {
-    name: "manage_project", label: "מנהל פרויקטים", description: "פרויקט חדש, פתיחה, שינוי שם, שכפול או רשימה. הפרויקט הנוכחי נשמר תמיד.", parameters: obj({ action: str("פעולה", ["new", "open", "rename", "duplicate", "list"]), name: str("שם או מזהה") }, ["action"]),
-    run: async ({ action, name }) => {
+    name: "manage_project", label: "מנהל פרויקטים", description: "פרויקט חדש, פתיחה, שינוי שם, שכפול, רשימה או מחיקה (באישור המשתמש). הפרויקט הנוכחי נשמר תמיד.", parameters: obj({ action: str("פעולה", ["new", "open", "rename", "duplicate", "list", "delete"]), name: str("שם או מזהה") }, ["action"]),
+    run: async ({ action, name }, ctx) => {
       if (action === "new") await studio.createProject(name);
       else if (action === "rename") studio.renameProject(String(name || ""));
       else if (action === "duplicate") await studio.duplicateProject();
@@ -301,18 +304,19 @@ export const builtInTools: AgentTool[] = [
         if (action === "list") return projects.map((p) => ({ id: short(p.id), name: p.name, duration: round(projectEnd(p)), clips: p.clips.length }));
         const match = projects.find((p) => p.id.startsWith(String(name)) || p.name === name);
         if (!match) throw new Error("הפרויקט לא נמצא.");
+        if (action === "delete") { if (!await ctx.confirm(`למחוק את הפרויקט "${match.name}"? אי אפשר לשחזר.`)) throw new Error("המשתמש לא אישר את המחיקה."); player.stop(); await studio.removeProject(match.id); return { deleted: match.name }; }
         await studio.openProject(match.id);
       }
       return { name: studio.getStudio().project.name, ...summary() };
     },
   },
-  { name: "open_page", label: "עובר עמוד", description: "מציג למשתמש עמוד באתר.", parameters: obj({ page: str("עמוד", ["studio", "narration", "podcast", "music", "library", "settings"]) }, ["page"]), run: ({ page }, { host }) => { const paths: Record<string, string> = { studio: "/editor", narration: "/narration", podcast: "/podcast", music: "/music", library: "/history", settings: "/settings" }; if (!paths[page]) throw new Error("עמוד לא מוכר."); host().navigate(paths[page]); return { ok: true }; } },
   { name: "rename_recording", label: "משנה שם הקלטה", description: "משנה שם של הקלטה בספרייה.", parameters: obj({ recording: str("מזהה או שם"), title: str("השם החדש") }, ["recording", "title"]), run: async ({ recording, title }, { host }) => { const item = host().tracks.find((t) => t.id.startsWith(String(recording)) || t.title === recording); if (!item) throw new Error("ההקלטה לא נמצאה."); await host().renameTrack(item.id, String(title)); return { ok: true }; } },
   {
     name: "transcribe_clip", label: "מתמלל קליפ", description: "מתמלל דיבור מקליפ, למשל כדי להבין מה נאמר בהקלטה שהמשתמש העלה.", parameters: obj({ clip: str("מזהה הקליפ") }, ["clip"]),
     run: async ({ clip }, { host, signal }) => {
       const [target] = resolveClips([clip]);
       if (clipDuration(target) > 600) throw new Error("אפשר לתמלל עד 10 דקות בכל פעם. פצל את הקליפ.");
+      await studio.patternsReady();
       const { project, sources } = studio.getStudio();
       const buffer = await renderProject({ ...project, clips: [{ ...target, start: 0, effects: [], muted: false }] }, sources, { dry: true });
       const [mono] = resample([buffer.getChannelData(0)], buffer.sampleRate / 16000);
@@ -332,6 +336,8 @@ export const builtInTools: AgentTool[] = [
       return { effect: effect.id, name: effect.label, nodes: clean };
     },
   },
+  ...studioTools,
+  ...siteTools,
 ];
 
 export async function runTool(tools: AgentTool[], name: string, args: unknown, ctx: ToolContext): Promise<unknown> {

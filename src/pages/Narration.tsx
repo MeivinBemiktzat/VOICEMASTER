@@ -7,7 +7,7 @@ import { useToast } from "../lib/ToastContext";
 import { useAiAction } from "../lib/useAiAction";
 import { styleInstruction } from "../lib/catalogs";
 import { prompts } from "../lib/prompts";
-import { geminiAudioCall, geminiTextCall, type SpeechProgress } from "../lib/gemini";
+import { geminiAudioCall, geminiTextCall } from "../lib/gemini";
 import { expectedDuration, spokenLength } from "../lib/audio/speechText";
 import { useVoices } from "../hooks/useVoices";
 import VoicePicker from "../components/VoicePicker";
@@ -26,8 +26,8 @@ const EDITS: Array<{ key: string; label: string; prompt: (text: string) => strin
 
 export default function Narration() {
   const store = useAppStore(), { canCreate } = useAuth(), navigate = useNavigate(), showToast = useToast();
-  const { loadingKey, run, cancel } = useAiAction(), { voices, loading } = useVoices();
-  const [topic, setTopic] = useState(""), [progress, setProgress] = useState<SpeechProgress | null>(null), [previous, setPrevious] = useState<string | null>(null);
+  const { loadingKey, progress, setProgress, run, cancel } = useAiAction("narration"), { voices, loading } = useVoices();
+  const [topic, setTopic] = useState(""), [previous, setPrevious] = useState<string | null>(null);
   const { draftText: draft, setDraftText, apiOpts } = store, text = draft.trim(), working = loadingKey !== null;
   const tracks = store.tracks.filter((t) => t.kind === "narration"), letters = spokenLength(draft), estimate = letters ? expectedDuration(draft) : null;
 
@@ -50,7 +50,6 @@ export default function Narration() {
     if (!canCreate) return navigate("/login", { state: { from: "/narration" } });
     if (!store.currentApiKey) { showToast("כדי להפיק קריינות יש להוסיף מפתח Gemini"); return navigate("/settings"); }
     const { voice, style } = store;
-    setProgress(null);
     void run("generate", (signal) => geminiAudioCall(text, styleInstruction(store.allStyles, style), voice, { ...apiOpts, signal, onProgress: setProgress }), async (result) => {
       await store.addTrack({ blob: result.blob, duration: result.duration, title: text.replace(/\s+/g, " ").slice(0, 50), voice, style, kind: "narration", sourceText: text });
       showToast(result.notice ?? "הקריינות מוכנה ונשמרה בספרייה", "success");
@@ -66,17 +65,17 @@ export default function Narration() {
             <input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !working && write()} className="field" placeholder="נושא לכתיבה, למשל: הודעת פתיחה לקו מידע" aria-label="נושא לכתיבה אוטומטית" />
             <button onClick={write} disabled={working} className="btn btn-quiet shrink-0">{loadingKey === "write" ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}כתיבה</button>
           </div>
-          <textarea value={draft} onChange={(e) => { setDraftText(e.target.value); setPrevious(null); }} rows={11} className="field mt-3 resize-y !text-base !leading-8" placeholder="הטקסט לקריינות" aria-label="הטקסט לקריינות" />
+          <textarea data-guide="narration.text" value={draft} onChange={(e) => { setDraftText(e.target.value); setPrevious(null); }} rows={11} className="field mt-3 resize-y !text-base !leading-8" placeholder="הטקסט לקריינות" aria-label="הטקסט לקריינות" />
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {EDITS.map((item) => <button key={item.key} onClick={() => edit(item)} disabled={working} className="btn btn-quiet !min-h-9 !px-3 !py-1.5 text-xs">{loadingKey === item.key && <Loader2 size={13} className="animate-spin" />}{item.label}</button>)}
             {previous !== null && <button className="btn !min-h-9 !px-3 !py-1.5 text-xs text-brand hover:bg-soft" onClick={() => { setDraftText(previous); setPrevious(null); }}>חזרה לנוסח הקודם</button>}
             <span className="ms-auto text-xs tabular-nums text-mute">{draft.length.toLocaleString("he-IL")} תווים{estimate && ` · כ-${formatTime(letters / 13)} דק׳`}</span>
           </div>
           <div className="mt-5 grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
-            <VoicePicker label="קול" voices={voices} loading={loading} value={store.voice} onChange={store.setVoice} />
-            <StylePicker onAuto={matchStyle} autoLoading={loadingKey === "tone"} />
+            <div data-guide="narration.voice"><VoicePicker label="קול" voices={voices} loading={loading} value={store.voice} onChange={store.setVoice} /></div>
+            <div data-guide="narration.style"><StylePicker onAuto={matchStyle} autoLoading={loadingKey === "tone"} /></div>
           </div>
-          <div className="mt-5">{loadingKey === "generate" ? <Working progress={progress} onCancel={cancel} label="מפיק קריינות" /> : <button onClick={generate} disabled={working} className="btn btn-primary !min-h-12 w-full !text-base"><Mic size={18} />הפקת קריינות</button>}</div>
+          <div className="mt-5">{loadingKey === "generate" ? <Working progress={progress} onCancel={cancel} label="מפיק קריינות" /> : <button data-guide="narration.create" onClick={generate} disabled={working} className="btn btn-primary !min-h-12 w-full !text-base"><Mic size={18} />הפקת קריינות</button>}</div>
         </section>
         <section aria-label="הקלטות אחרונות">
           <h2 className="mb-3 font-bold text-ink">הקלטות אחרונות</h2>

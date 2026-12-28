@@ -103,10 +103,26 @@ describe("Gemini TTS", () => {
     await expect(geminiAudioCall("שלום לכולם", "", "Charon", opts)).rejects.toMatchObject({ kind: "output" });
   }, 15000);
   it("בלוק אחרון חלקי: משתמש באיחוד הבלוקים", async () => {
-    const half = secondsFor(TEXT) / 2;
-    const f = mockFetch(() => audioReply(speech(half), speech(half)));
+    const whole = speech(secondsFor(TEXT)), middle = Math.round(whole.samples.length * 0.62);
+    const part = (from: number, to: number) => ({ samples: whole.samples.slice(from, to), sampleRate: RATE });
+    const f = mockFetch(() => audioReply(part(0, middle), part(middle, whole.samples.length)));
     expect((await geminiAudioCall(TEXT, "", "Charon", opts)).duration).toBeGreaterThan(8);
     expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("אותו אודיו בשני בלוקים אינו מוכפל", async () => {
+    const full = speech(secondsFor(TEXT) * 0.7), partial = { samples: full.samples.slice(0, full.samples.length >> 1), sampleRate: RATE };
+    for (const blocks of [[full, full], [partial, full]]) {
+      mockFetch((_u, init) => JSON.parse(init.body).model === "gemini-transcribe-1" ? reply({ steps: [{ type: "model_output", content: [{ type: "text", text: "נתחיל מייד לאחר ההפסקה הקצרה" }] }] }) : audioReply(...blocks));
+      const result = await geminiAudioCall(TEXT, "", "Charon", opts);
+      expect(result.duration).toBeLessThan(secondsFor(TEXT) * 0.8);
+    }
+  });
+  it("טקסט שהוקרא פעמיים מזוהה ומופק מחדש", async () => {
+    let tts = 0;
+    mockFetch((_u, init) => JSON.parse(init.body).model === "gemini-transcribe-1"
+      ? reply({ steps: [{ type: "model_output", content: [{ type: "text", text: `${TEXT} ${TEXT}` }] }] }) : audioReply(speech(secondsFor(TEXT) * (tts++ ? 1 : 2.1))));
+    expect((await geminiAudioCall(TEXT, "", "Charon", opts)).duration).toBeLessThan(secondsFor(TEXT) * 1.2);
+    expect(tts).toBe(2);
   });
   it("סוף חסר בקצב סביר: מתגלה בתמלול ומופק מחדש", async () => {
     let tts = 0, heard = 0;

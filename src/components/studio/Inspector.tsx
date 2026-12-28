@@ -8,6 +8,7 @@ import { allEffects, customEffects, deleteCustomEffect, effectLabel } from "../.
 import { useToast } from "../../lib/ToastContext";
 import { errorMessage } from "../../lib/useAiAction";
 import Slider from "./Slider";
+import EffectRack, { setMasterEffects, setTrackEffects } from "./EffectRack";
 import { ROLE } from "./Timeline";
 import { formatTime } from "../ui";
 
@@ -33,6 +34,7 @@ function MasterControls() {
     <>
       <Slider label="עוצמה כללית" value={master.volume} min={0} max={1.5} step={0.01} reset={1} format={percent} onChange={(volume) => studio.gestureUpdate((p) => ({ ...p, master: { ...p.master, volume } }))} />
       <label className="flex cursor-pointer items-center gap-2 text-sm text-ink"><input type="checkbox" checked={master.limiter} onChange={(e) => studio.commit("מגביל", (p) => ({ ...p, master: { ...p.master, limiter: e.target.checked } }))} className="size-4 accent-brand" />מגביל שמונע צרימה</label>
+      <EffectRack list={master.effects} onChange={setMasterEffects} />
     </>
   );
 }
@@ -108,10 +110,11 @@ function TrackInspector({ track }: { track: StudioTrack }) {
         <Slider label="גבוהים" value={track.high} min={-15} max={15} step={0.5} reset={0} format={db} onChange={(high) => set({ high })} />
       </Section>
       <Section title="עיבוד">
+        <Slider label="סינון רעם ורחש נמוך" value={track.lowCut} min={0} max={400} step={10} reset={0} format={(v) => (v ? `${v} Hz` : "כבוי")} onChange={(lowCut) => set({ lowCut })} />
         <Slider label="דחיסה" value={track.compress} min={0} max={1} step={0.05} reset={0} format={percent} onChange={(compress) => set({ compress })} />
         <Slider label="הדהוד" value={track.reverb} min={0} max={1} step={0.05} reset={0} format={percent} onChange={(reverb) => set({ reverb })} />
       </Section>
-      <Section title="מאסטר"><MasterControls /></Section>
+      <Section title="אפקטים על הערוץ"><EffectRack list={track.effects} onChange={setTrackEffects(track.id)} /></Section>
     </div>
   );
 }

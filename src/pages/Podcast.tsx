@@ -7,7 +7,7 @@ import { useToast } from "../lib/ToastContext";
 import { useAiAction } from "../lib/useAiAction";
 import { styleInstruction } from "../lib/catalogs";
 import { prompts } from "../lib/prompts";
-import { geminiPodcastAudioCall, geminiTextCall, type SpeechProgress } from "../lib/gemini";
+import { geminiPodcastAudioCall, geminiTextCall } from "../lib/gemini";
 import { useVoices } from "../hooks/useVoices";
 import VoicePicker from "../components/VoicePicker";
 import StylePicker from "../components/StylePicker";
@@ -18,8 +18,8 @@ const LENGTHS = [{ value: "קצר (כ-6 שורות)", label: "קצר" }, { value
 
 export default function Podcast() {
   const store = useAppStore(), { canCreate } = useAuth(), navigate = useNavigate(), showToast = useToast();
-  const { loadingKey, run, cancel } = useAiAction(), { voices, loading } = useVoices();
-  const [topic, setTopic] = useState(""), [length, setLength] = useState(LENGTHS[1].value), [script, setScript] = useState(""), [progress, setProgress] = useState<SpeechProgress | null>(null);
+  const { loadingKey, progress, setProgress, run, cancel } = useAiAction("podcast"), { voices, loading } = useVoices();
+  const [topic, setTopic] = useState(""), [length, setLength] = useState(LENGTHS[1].value), [script, setScript] = useState("");
   const [nameA, setNameA] = useState("יוני"), [nameB, setNameB] = useState("דני"), [voiceA, setVoiceA] = useState("Charon"), [voiceB, setVoiceB] = useState("Achird");
   const { apiOpts } = store, tracks = store.tracks.filter((t) => t.kind === "podcast"), a = nameA.trim(), b = nameB.trim();
 
@@ -34,7 +34,6 @@ export default function Podcast() {
     if (!canCreate) return navigate("/login", { state: { from: "/podcast" } });
     if (!store.currentApiKey) { showToast("כדי להפיק אודיו יש להוסיף מפתח Gemini"); return navigate("/settings"); }
     const { style } = store;
-    setProgress(null);
     void run("audio", (signal) => geminiPodcastAudioCall(script, styleInstruction(store.allStyles, style), [{ name: a, voice: voiceA }, { name: b, voice: voiceB }], { ...apiOpts, signal, onProgress: setProgress }), async (result) => {
       await store.addTrack({ blob: result.blob, duration: result.duration, title: `פודקאסט: ${topic.trim().slice(0, 40) || `${a} ו${b}`}`, voice: `${voiceA} / ${voiceB}`, style, kind: "podcast", sourceText: script });
       showToast(result.notice ?? "הפודקאסט מוכן ונשמר בספרייה", "success");
@@ -57,10 +56,10 @@ export default function Podcast() {
               <div className="segmented" role="group" aria-label="אורך התסריט">{LENGTHS.map((o) => <button key={o.value} type="button" aria-pressed={length === o.value} onClick={() => setLength(o.value)}>{o.label}</button>)}</div>
               <button onClick={writeScript} disabled={loadingKey !== null} className="btn btn-quiet">{loadingKey === "script" ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}כתיבת תסריט</button>
             </div>
-            <textarea value={script} onChange={(e) => setScript(e.target.value)} rows={12} className="field mt-3 resize-y !leading-7" aria-label="תסריט" placeholder={`${a || "דובר"}: שלום וברוכים הבאים\n${b || "דובר"}: תודה, שמח להיות כאן`} />
+            <textarea data-guide="podcast.script" value={script} onChange={(e) => setScript(e.target.value)} rows={12} className="field mt-3 resize-y !leading-7" aria-label="תסריט" placeholder={`${a || "דובר"}: שלום וברוכים הבאים\n${b || "דובר"}: תודה, שמח להיות כאן`} />
           </div>
           <StylePicker />
-          {loadingKey === "audio" ? <Working progress={progress} onCancel={cancel} label="מפיק פודקאסט" /> : <button onClick={generate} disabled={loadingKey !== null} className="btn btn-primary !min-h-12 w-full !text-base"><PodcastIcon size={18} />הפקת פודקאסט</button>}
+          {loadingKey === "audio" ? <Working progress={progress} onCancel={cancel} label="מפיק פודקאסט" /> : <button data-guide="podcast.create" onClick={generate} disabled={loadingKey !== null} className="btn btn-primary !min-h-12 w-full !text-base"><PodcastIcon size={18} />הפקת פודקאסט</button>}
         </section>
         <section aria-label="הפודקאסטים שלי">
           <h2 className="mb-3 font-bold text-ink">הפודקאסטים שלי</h2>

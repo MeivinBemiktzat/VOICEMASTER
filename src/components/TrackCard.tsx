@@ -6,7 +6,7 @@ import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
 import { voiceCatalog } from "../lib/catalogs";
 import { errorMessage } from "../lib/useAiAction";
-import { addAudio } from "../lib/studio/store";
+import { openInStudio } from "../lib/studio/store";
 import { downloadBlob } from "../lib/studio/exporter";
 import { formatTime } from "./ui";
 
@@ -23,13 +23,13 @@ export default function TrackCard({ track }: { track: Track }) {
   const attempt = async (action: () => Promise<unknown>) => { try { await action(); } catch (error) { showToast(errorMessage(error)); } };
   const toStudio = async () => {
     setAdding(true);
-    await attempt(async () => { await addAudio({ blob: track.blob, name: track.title, kind: track.kind, origin: `track:${track.id}` }); navigate("/editor"); });
+    await attempt(async () => { const { existed } = await openInStudio(track); if (existed) showToast("ההקלטה כבר נמצאת בפרויקט, וסומנה על הציר", "success"); navigate("/editor"); });
     setAdding(false);
   };
   const rename = () => void attempt(async () => { if (title?.trim()) await store.renameTrack(track.id, title); setTitle(null); });
 
   return (
-    <article className="rounded-xl border border-line bg-surface p-3.5">
+    <article className="glass rounded-xl p-3.5">
       <div className="flex items-start gap-3">
         <Icon size={18} className="mt-1 shrink-0 text-brand" aria-label={label} />
         <div className="min-w-0 flex-1">

@@ -16,7 +16,7 @@ export function PageHeader({ title, text, actions }: { title: string; text?: str
 
 export function Empty({ icon: Icon, title, text, action }: { icon: LucideIcon; title: string; text?: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line px-6 py-12 text-center">
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line bg-surface/70 px-6 py-12 text-center">
       <Icon size={26} className="text-mute" />
       <p className="font-bold text-ink">{title}</p>
       {text && <p className="max-w-sm text-sm leading-6 text-mute">{text}</p>}
@@ -45,7 +45,7 @@ export function Menu({ button, children, align = "start", up = false, className 
   const [open, setOpen] = useState(false), ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const outside = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const outside = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.("[role=alertdialog]")) setOpen(false); };
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("pointerdown", outside); document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };

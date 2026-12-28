@@ -3,6 +3,7 @@ import { Download, Library, Loader2, X } from "lucide-react";
 import * as studio from "../../lib/studio/store";
 import { useStudio } from "../../lib/studio/store";
 import { projectEnd } from "../../lib/studio/types";
+import { createZip } from "../../lib/zip";
 import { downloadBlob, encodeBuffer, EXPORT_FORMATS, type ExportFormat } from "../../lib/studio/exporter";
 import { useAppStore } from "../../lib/AppStore";
 import { useToast } from "../../lib/ToastContext";
@@ -11,12 +12,19 @@ import { formatTime } from "../ui";
 
 export default function ExportDialog({ onClose }: { onClose: () => void }) {
   const { project, range } = useStudio(), { addTrack } = useAppStore(), showToast = useToast(), dialog = useRef<HTMLDialogElement>(null);
-  const [name, setName] = useState(project.name), [format, setFormat] = useState<ExportFormat>("wav"), [onlyRange, setOnlyRange] = useState(!!range), [step, setStep] = useState<string | null>(null);
+  const [name, setName] = useState(project.name), [format, setFormat] = useState<ExportFormat>("wav"), [onlyRange, setOnlyRange] = useState(!!range), [stems, setStems] = useState(false), [step, setStep] = useState<string | null>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const chosen = onlyRange && range ? range : null, length = chosen ? chosen.end - chosen.start : projectEnd(project);
   const run = async (target: "download" | "library") => {
     const kind = EXPORT_FORMATS.find((f) => f.value === format)!, title = name.trim() || project.name;
     try {
+      if (stems && target === "download") {
+        const files: Array<{ name: string; data: Blob }> = [];
+        for (const [i, stem] of (await studio.renderStems((track) => setStep(`מעבד את ${track}`))).entries()) { setStep(`מקודד את ${stem.name}`); files.push({ name: `${String(i + 1).padStart(2, "0")} ${stem.name.replace(/[\\/:*?"<>|]+/g, " ")}.${kind.extension}`, data: await encodeBuffer(stem.buffer, format) }); }
+        downloadBlob(await createZip(files), `${title} - ערוצים.zip`);
+        showToast(`${files.length} ערוצים ירדו למחשב`, "success");
+        return onClose();
+      }
       setStep("מעבד את המיקס");
       const buffer = await studio.renderMix(chosen);
       setStep("מקודד");
@@ -34,9 +42,10 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
         <fieldset className="space-y-1.5"><legend className="label">פורמט</legend>{EXPORT_FORMATS.map((f) => (
           <label key={f.value} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 ${format === f.value ? "border-brand bg-brand/10" : "border-line hover:bg-soft"}`}><input type="radio" name="format" checked={format === f.value} onChange={() => setFormat(f.value)} className="accent-brand" /><span><b className="block text-sm">{f.label}</b><span className="text-xs text-mute">{f.hint}</span></span></label>))}</fieldset>
         {range && <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={onlyRange} onChange={(e) => setOnlyRange(e.target.checked)} className="size-4 accent-brand" />רק הטווח המסומן</label>}
+        <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={stems} onChange={(e) => setStems(e.target.checked)} className="size-4 accent-brand" />כל ערוץ בקובץ נפרד (ZIP)</label>
         <p className="text-xs tabular-nums text-mute">אורך: {formatTime(length)}</p>
         {step ? <p role="status" className="flex min-h-10 items-center gap-2 text-sm"><Loader2 size={17} className="animate-spin text-brand" />{step}</p>
-          : <div className="grid grid-cols-2 gap-2"><button className="btn btn-primary" onClick={() => void run("download")}><Download size={16} />הורדה</button><button className="btn btn-outline" onClick={() => void run("library")}><Library size={16} />שמירה בספרייה</button></div>}
+          : <div className="grid grid-cols-2 gap-2"><button className="btn btn-primary" onClick={() => void run("download")}><Download size={16} />הורדה</button><button className="btn btn-outline" disabled={stems} onClick={() => void run("library")}><Library size={16} />שמירה בספרייה</button></div>}
       </div>
     </dialog>
   );

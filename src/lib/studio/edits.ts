@@ -10,14 +10,24 @@ export function makeTrack(role: TrackRole, project?: Project, name?: string): St
   return {
     id: newId(), role, name: name || ROLE_NAMES[role] + (same ? ` ${same + 1}` : ""),
     volume: role === "music" ? 0.6 : 1, pan: 0, mute: false, solo: false, low: 0, mid: 0, high: 0, compress: 0, reverb: 0,
-    duck: role === "music" ? 10 : 0,
+    duck: role === "music" ? 10 : 0, lowCut: 0, effects: [], automation: [],
   };
 }
 
 export const makeProject = (ownerId: string, name = "פרויקט חדש"): Project => ({
   id: newId(), ownerId, name, tracks: [makeTrack("voice"), makeTrack("music")], clips: [],
-  master: { volume: 1, limiter: true }, loop: null, createdAt: Date.now(), updatedAt: Date.now(),
+  master: { volume: 1, limiter: true, effects: [] }, bpm: 100, beats: 4, markers: [], patterns: [], loop: null, createdAt: Date.now(), updatedAt: Date.now(),
 });
+
+/** פרויקט שנשמר בגרסה קודמת מקבל את השדות החדשים, בלי לגעת במה שכבר יש בו. */
+export function upgradeProject(raw: Project): Project {
+  const base = makeProject(raw.ownerId, raw.name);
+  return {
+    ...base, ...raw, master: { ...base.master, ...raw.master },
+    tracks: (raw.tracks ?? []).map((t) => ({ ...makeTrack(t.role), ...t })),
+    clips: raw.clips ?? [], markers: raw.markers ?? [], patterns: raw.patterns ?? [], loop: raw.loop ?? null,
+  };
+}
 
 export const mapClips = (project: Project, ids: Iterable<string>, fn: (clip: Clip) => Clip): Project => {
   const set = new Set(ids);
@@ -71,6 +81,13 @@ export function deleteRange(project: Project, start: number, end: number, trackI
     return pieces;
   });
   return { ...project, clips };
+}
+
+/** מוסיף זמן ריק בנקודה: קליפים נחתכים בה, וכל מה שאחריה זז קדימה. */
+export function insertTime(project: Project, at: number, seconds: number): Project {
+  const cut = splitAt(project, at).project, move = (t: number) => (t >= at - 0.001 ? t + seconds : t);
+  return { ...cut, clips: cut.clips.map((c) => ({ ...c, start: move(c.start) })), markers: cut.markers.map((m) => ({ ...m, time: move(m.time) })),
+    tracks: cut.tracks.map((t) => ({ ...t, automation: t.automation.map((p) => ({ ...p, time: move(p.time) })) })) };
 }
 
 /** משאיר רק את הטווח ומזיז אותו לתחילת הציר. */

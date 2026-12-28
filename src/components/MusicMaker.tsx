@@ -20,7 +20,7 @@ export default function MusicMaker({ seconds: initial, onReady, submitLabel = "�
   const needsKey = engine !== "mood" && !apiOpts.currentApiKey, current = ENGINES.find((e) => e.value === engine)!;
   const create = () => void run("music", (signal) => createMusic({ engine, mood, brief: brief.trim(), seconds }, { ...apiOpts, signal }), (result) => onReady(result, seconds));
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-guide="music.maker">
       <div>
         <div className="segmented w-full" role="group" aria-label="אופן היצירה">{ENGINES.map((e) => <button key={e.value} type="button" className="flex-1" aria-pressed={engine === e.value} onClick={() => setEngine(e.value)}>{e.label}</button>)}</div>
         <p className="mt-1.5 text-xs text-mute">{current.hint}</p>
