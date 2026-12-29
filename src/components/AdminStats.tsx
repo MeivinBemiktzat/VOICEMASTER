@@ -17,7 +17,7 @@ const niceTop = (v: number) => { if (v <= 0) return 1; const p = 10 ** Math.floo
 
 /** עמודות לפי זמן, סדרה אחת. מצביע או מקלדת מציגים את הערך המדויק. */
 function Columns({ items, format, label, every }: { items: Array<{ name: string; value: number }>; format: (v: number) => string; label: string; every: number }) {
-  const [at, setAt] = useState<number | null>(null), max = niceTop(Math.max(0, ...items.map((i) => i.value))), active = at === null ? null : items[at];
+  const [at, setAt] = useState<number | null>(null), max = Math.max(format === num ? 2 : 0, niceTop(Math.max(0, ...items.map((i) => i.value)))), active = at === null ? null : items[at];
   return (
     <figure>
       <div className="relative flex h-44 gap-2" dir="ltr">

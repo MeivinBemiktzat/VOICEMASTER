@@ -90,7 +90,7 @@ export async function createSoundEffect(kind: string, seconds?: number): Promise
     case "חיוג": [[697, 1336], [770, 1209], [852, 1477], [697, 1209], [941, 1336], [770, 1477], [852, 1336]].forEach(([a, b], i) => { const at = i * 0.21; if (at + 0.13 < duration) for (const f of [a, b]) tone("sine", [[0, f]], 0.3, at, 0.13); }); break;
     case "צליל תפוס": for (let t = 0; t + 0.5 <= duration; t += 1) tone("sine", [[0, 425]], 0.4, t, 0.5); break;
     case "נקישה בדלת": [0, 0.2, 0.42].forEach((t) => { burst(t, 0.09, "bandpass", 420, 1.6, 1.4); tone("sine", [[0, 170], [0.05, 110]], 0.8, t, 0.1); }); break;
-    case "תקתוק שעון": for (let t = 0, i = 0; t < duration - 0.05; t += 0.5, i++) burst(t, 0.035, "bandpass", i % 2 ? 2300 : 3100, 1.3, 5); break;
+    case "תקתוק שעון": for (let t = 0, i = 0; t < duration - 0.05; t += 0.5, i++) burst(t, 0.035, "bandpass", i % 2 ? 2300 : 3100, 4, 5); break;
     case "הקלדה": for (let t = 0.02; t < duration - 0.05; t += 0.07 + dice() * 0.13) { burst(t, 0.03, "bandpass", 1900 + dice() * 1600, 0.6 + dice() * 0.5, 2, dice() * 0.4 - 0.2); burst(t + 0.01, 0.04, "lowpass", 420, 0.5); } break;
     case "דפדוף": noise((t) => hump(t) ** 0.7 * (0.35 + 0.4 * Math.abs(Math.sin(t * 60))), "bandpass", 2400, 6500, 0.7); break;
     case "מצלמה": burst(0, 0.05, "bandpass", 3200, 1.4, 1.5); burst(0.12, 0.08, "bandpass", 1900, 1.2, 1.2); break;

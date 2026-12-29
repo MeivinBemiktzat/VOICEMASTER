@@ -28,7 +28,7 @@ export const saveChat = (chat: Chat) => run("chats", "readwrite", (s) => void s.
 export const deleteChats = (ids: string[]) => run("chats", "readwrite", (s) => ids.forEach((id) => s.delete(id)));
 export const saveMemory = (memory: Memory) => run("memory", "readwrite", (s) => void s.put(memory));
 
-export const titleFrom = (text: string) => { const line = text.replace(/\s+/g, " ").trim().replace(/^(שלום|היי|הי|בבקשה|אנא|אפשר|תוכל(י|ו)?|אני (רוצה|צריך|מבקש))(?=[\s,.!]|$)[,.!\s]*/u, "").trim() || text.trim(); return line.length > 48 ? `${line.slice(0, 47).replace(/\s+\S*$/, "")}…` : line || "שיחה חדשה"; };
+export const titleFrom = (text: string) => { const line = text.replace(/\s+/g, " ").trim().replace(/^(?:(?:שלום|היי|הי|בבקשה|אנא|אפשר|תוכל(?:י|ו)?|אני (?:רוצה|צריך|צריכה|מבקש|מבקשת))(?=[\s,.!]|$)[,.!\s]*)+/u, "").trim() || text.trim(); return line.length > 48 ? `${line.slice(0, 47).replace(/\s+\S*$/, "")}…` : line || "שיחה חדשה"; };
 
 /** טוען את השיחות והזיכרון. מה שנוצר לפני ההתחברות עובר לחשבון, כמו ההקלטות. */
 export async function loadAgentData(ownerId: string): Promise<{ chats: Chat[]; memory: Memory }> {

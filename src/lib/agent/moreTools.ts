@@ -7,25 +7,10 @@ import { setA11y, type A11y } from "../a11y";
 import { EXTENSION_TYPES, getPhone, checkPhone, join, phone, uploadToPhone, type PhoneFolder } from "../phone";
 import { chatById, getAgent } from "./agent";
 import { findRecording } from "./recordings";
+import { ownWords } from "./ownWords";
 
 const str = (description: string, options?: string[]): Schema => ({ type: "string", description, ...(options ? { enum: options } : {}) }), bool = (description: string): Schema => ({ type: "boolean", description }), num = (description: string): Schema => ({ type: "number", description });
 const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required });
-const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-
-/** מאתר את הטקסט בהודעות שהמשתמש כתב בשיחה הזו, ומחזיר אותו בדיוק כפי שנכתב. null: המשתמש לא כתב אותו. */
-export function ownWords(quote: string, written: string[]): string | null {
-  const wanted = flat(quote);
-  if (!wanted) return null;
-  for (const text of [...written].reverse()) {
-    // מיפוי מהטקסט המכווץ למקור, כדי לשלוח את השורות והרווחים שהמשתמש כתב.
-    let packed = ""; const at: number[] = [];
-    for (let i = 0; i < text.length; i++) { const space = /\s/.test(text[i]); if (space && (!packed || packed.endsWith(" "))) continue; packed += space ? " " : text[i]; at.push(i); }
-    const from = packed.indexOf(wanted);
-    if (from >= 0) return text.slice(at[from], at[from + wanted.length - 1] + 1);
-  }
-  return null;
-}
-
 async function connected() {
   if (!getPhone().session && !await checkPhone()) throw new Error("אין חיבור למערכת הטלפונית. המשתמש צריך להתחבר בעצמו בעמוד המערכת הטלפונית: פתח אותו ב-open_page עם page=phone והסבר. אל תבקש ממנו סיסמה בצ'אט.");
 }

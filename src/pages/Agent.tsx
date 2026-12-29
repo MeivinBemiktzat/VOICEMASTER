@@ -109,7 +109,7 @@ export default function AgentPage() {
   useEffect(() => { alive.current = true; return () => { alive.current = false; recording.current?.cancel(); }; }, []);
   useEffect(() => { stick.current = true; setRenaming(false); setEditing(null); if (window.matchMedia("(pointer: fine)").matches) area.current?.focus(); }, [activeId]);
   // נצמד לסוף השיחה, אלא אם המשתמש גלל למעלה כדי לקרוא.
-  useEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [messages, running, question, activeId]);
+  useEffect(() => { const el = list.current; if (el && stick.current) el.scrollTop = messages.length ? el.scrollHeight : 0; }, [messages, running, question, activeId]);
   useEffect(() => { const el = area.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(200, el.scrollHeight)}px`; } }, [input, mic]);
   useEffect(() => { if (!drawer) return; const close = (e: KeyboardEvent) => { if (e.key === "Escape") setDrawer(false); }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, [drawer]);
 
@@ -255,8 +255,6 @@ export default function AgentPage() {
       </div>
 
       <footer className="px-3 pb-3 pt-1 sm:px-4"><div className="mx-auto max-w-3xl">
-        {!store.currentApiKey && <p className="mb-2 text-xs leading-5 text-mute">הסוכן פועל עם מפתח Gemini שלכם. <Link to="/settings/keys" className="font-bold text-brand underline">הוספת מפתח</Link></p>}
-        {store.currentApiKey && !canCreate && !user && <p className="mb-2 text-xs leading-5 text-mute">להפקת קריינות יש <Link to="/login" className="font-bold text-brand underline">להתחבר</Link>. עריכה ומוזיקה זמינות גם בלי חשבון.</p>}
         <div className="relative rounded-3xl border border-line bg-surface shadow-lg transition-colors focus-within:border-brand">
           <Mascot mood={mood} joy={store.tracks.length} level={level} />
           {away && messages.length > 0 && <button className="btn-icon absolute -top-12 start-1/2 z-10 translate-x-1/2 rounded-full border border-line bg-surface shadow-lg" onClick={() => { const el = list.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); }} title="לסוף השיחה" aria-label="לסוף השיחה"><ArrowDown size={17} /></button>}
@@ -286,6 +284,8 @@ export default function AgentPage() {
               : mic !== "recording" && <button className="inline-flex size-10 items-center justify-center rounded-full bg-brand text-onbrand transition-opacity disabled:opacity-35" disabled={(!input.trim() && !file) || mic !== "idle" || filing} onClick={() => void send(input)} aria-label="שליחה" title="שליחה"><ArrowUp size={19} /></button>}
           </div>
         </div>
+        {!store.currentApiKey && <p className="mt-2 px-2 text-xs leading-5 text-mute">הסוכן פועל עם מפתח Gemini שלכם. <Link to="/settings/keys" className="font-bold text-brand underline">הוספת מפתח</Link></p>}
+        {store.currentApiKey && !canCreate && !user && <p className="mt-2 px-2 text-xs leading-5 text-mute">להפקת קריינות יש <Link to="/login" className="font-bold text-brand underline">להתחבר</Link>. עריכה ומוזיקה זמינות גם בלי חשבון.</p>}
       </div></footer>
       </section>
       {memoryOpen && <AgentMemory onClose={() => setMemoryOpen(false)} />}

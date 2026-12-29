@@ -61,8 +61,10 @@ export function denoise(ch: Channels, strength: number): Channels {
       if (heard) sample.push(m);
     }
     if (sample.length < 8) return data;
-    const floor = new Float32Array(half + 1);
-    for (let i = 0; i <= half; i++) { const sorted = sample.map((f) => f[i]).sort((a, b) => a - b); floor[i] = sorted[Math.floor(sorted.length * 0.12)] * 2; }
+    const floor = new Float32Array(half + 1), energy = (m: Float32Array) => m.reduce((a, v) => a + v * v, 0), byEnergy = sample.map((m) => ({ m, e: energy(m) })).sort((a, b) => a.e - b.e), quiet = byEnergy.slice(0, Math.max(4, Math.floor(sample.length * 0.12)));
+    // ההפסקות בדיבור מגלות את הרעש. בלי הפסקות אין ממה ללמוד, ולכן הניקוי עדין.
+    const pauses = quiet[quiet.length - 1].e < byEnergy[Math.floor(byEnergy.length * 0.6)].e * 0.16;
+    for (let i = 0; i <= half; i++) floor[i] = pauses ? (quiet.reduce((a, q) => a + q.m[i], 0) / quiet.length) * 1.6 : Math.min(...sample.map((m) => m[i]));
     const gain = new Float32Array(half + 1).fill(1), least = 1 - 0.94 * strength;
     return stft(data, size, (re, im) => {
       const next = new Float32Array(half + 1);
