@@ -11,8 +11,10 @@ export interface A11y {
   /** system: לפי הגדרת מערכת ההפעלה */
   motion: "system" | "reduce";
   mascot: boolean;
+  /** full: גם הפתעות אקראיות. calm: רק תגובות לאירועים. still: בלי תנועה */
+  mascotMotion: "full" | "calm" | "still";
 }
-export const A11Y_DEFAULTS: A11y = { contrast: "normal", colors: "normal", font: "site", lineHeight: 0, letterSpacing: 0, links: false, headings: false, focus: false, targets: false, cursor: false, ruler: false, motion: "system", mascot: true };
+export const A11Y_DEFAULTS: A11y = { contrast: "normal", colors: "normal", font: "site", lineHeight: 0, letterSpacing: 0, links: false, headings: false, focus: false, targets: false, cursor: false, ruler: false, motion: "system", mascot: true, mascotMotion: "full" };
 const KEY = "voicemaster_a11y", listeners = new Set<() => void>();
 function read(): A11y {
   try {

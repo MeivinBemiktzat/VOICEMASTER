@@ -1,6 +1,6 @@
 import { useAppStore } from "../../lib/AppStore";
 import { resetA11y, setA11y, useA11y } from "../../lib/a11y";
-import { Choice, Section, Toggle } from "./parts";
+import { Choice, MascotSettings, Section, Toggle } from "./parts";
 
 export default function AccessibilitySettings() {
   const a = useA11y(), { textSize, setTextSize } = useAppStore();
@@ -26,8 +26,8 @@ export default function AccessibilitySettings() {
         <Toggle label="כפתורים גדולים" hint="שטח לחיצה של 44 פיקסלים לפחות" checked={a.targets} onChange={(targets) => setA11y({ targets })} />
         <Toggle label="סמן עכבר גדול" checked={a.cursor} onChange={(cursor) => setA11y({ cursor })} />
         <Toggle label="עצירת אנימציות" hint="גם כשמערכת ההפעלה לא מבקשת זאת" checked={a.motion === "reduce"} onChange={(v) => setA11y({ motion: v ? "reduce" : "system" })} />
-        <Toggle label="דמות המיקרופון בצ'אט" checked={a.mascot} onChange={(mascot) => setA11y({ mascot })} />
       </div></Section>
+      <MascotSettings />
       <div className="flex flex-wrap items-center gap-4"><button className="btn btn-outline" onClick={() => { resetA11y(); setTextSize(100); }}>איפוס הגדרות הנגישות</button><p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-mute">בכל האתר אפשר לנווט במקלדת: Tab לרכיב הבא, Enter להפעלה, Escape לסגירה, ו-Ctrl+J לפתיחת הסוכן.</p></div>
     </>
   );

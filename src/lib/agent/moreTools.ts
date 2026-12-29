@@ -46,7 +46,7 @@ export const moreTools: AgentTool[] = [
   },
   {
     name: "set_accessibility", label: "מכוון נגישות", description: "משנה הגדרות נגישות. שלח רק מה שיש לשנות. לגודל טקסט יש set_appearance.",
-    parameters: obj({ contrast: str("ניגודיות", ["normal", "high"]), colors: str("צבעים", ["normal", "soft", "gray"]), font: str("גופן", ["site", "readable"]), line_height: num("0 רגיל, 1 מרווח, 2 מרווח מאוד"), letter_spacing: num("0 עד 2"), underline_links: bool("קו תחתון לקישורים"), mark_headings: bool("סימון כותרות"), strong_focus: bool("סימון מיקוד בולט"), large_targets: bool("כפתורים גדולים"), large_cursor: bool("סמן גדול"), reading_ruler: bool("סרגל קריאה"), reduce_motion: bool("עצירת אנימציות"), mascot: bool("הצגת הדמות בצ'אט") }),
+    parameters: obj({ contrast: str("ניגודיות", ["normal", "high"]), colors: str("צבעים", ["normal", "soft", "gray"]), font: str("גופן", ["site", "readable"]), line_height: num("0 רגיל, 1 מרווח, 2 מרווח מאוד"), letter_spacing: num("0 עד 2"), underline_links: bool("קו תחתון לקישורים"), mark_headings: bool("סימון כותרות"), strong_focus: bool("סימון מיקוד בולט"), large_targets: bool("כפתורים גדולים"), large_cursor: bool("סמן גדול"), reading_ruler: bool("סרגל קריאה"), reduce_motion: bool("עצירת אנימציות"), mascot: bool("הצגת הדמות בצ'אט"), mascot_motion: str("תנועת הדמות: עם הפתעות, תגובות בלבד או בלי תנועה", ["full", "calm", "still"]) }),
     run: (a) => {
       const level = (v: unknown) => Math.min(2, Math.max(0, Math.round(Number(v) || 0))) as 0 | 1 | 2, patch: Partial<A11y> = {};
       if (["normal", "high"].includes(a.contrast)) patch.contrast = a.contrast;
@@ -54,6 +54,7 @@ export const moreTools: AgentTool[] = [
       if (["site", "readable"].includes(a.font)) patch.font = a.font;
       if (a.line_height !== undefined) patch.lineHeight = level(a.line_height);
       if (a.letter_spacing !== undefined) patch.letterSpacing = level(a.letter_spacing);
+      if (["full", "calm", "still"].includes(a.mascot_motion)) patch.mascotMotion = a.mascot_motion;
       if (a.reduce_motion !== undefined) patch.motion = a.reduce_motion ? "reduce" : "system";
       for (const [from, to] of [["underline_links", "links"], ["mark_headings", "headings"], ["strong_focus", "focus"], ["large_targets", "targets"], ["large_cursor", "cursor"], ["reading_ruler", "ruler"], ["mascot", "mascot"]] as const) if (a[from] !== undefined) patch[to] = !!a[from];
       if (!Object.keys(patch).length) throw new Error("לא התקבל שינוי.");

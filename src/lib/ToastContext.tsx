@@ -16,6 +16,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((message: string, type: ToastType = "error") => {
     window.clearTimeout(timerRef.current);
+    if (type === "error") window.dispatchEvent(new Event("voicemaster:error"));
     setToast({ message, type, visible: true });
     timerRef.current = window.setTimeout(() => {
       setToast((t) => ({ ...t, visible: false }));

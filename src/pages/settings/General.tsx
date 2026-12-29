@@ -7,11 +7,12 @@ import { useAuth } from "../../lib/AuthContext";
 import { useToast } from "../../lib/ToastContext";
 import { GoogleButton } from "../../components/Google";
 import { desktopAllowed, desktopSupported, disableDesktop, enableDesktop, NOTICE_TYPES, playNotice, setPrefs, useNotices } from "../../lib/notify";
-import { Section, Toggle } from "./parts";
+import { MascotSettings, Section, Toggle } from "./parts";
 
 export function AppearanceSettings() {
   const store = useAppStore(), { isDark, toggle } = useDarkMode();
   return (
+    <>
     <Section guide="settings.look">
       <div className="space-y-5">
         <div><span className="label">מצב תצוגה</span><div className="segmented" role="group" aria-label="מצב תצוגה"><button aria-pressed={isDark} onClick={() => !isDark && toggle()}>כהה</button><button aria-pressed={!isDark} onClick={() => isDark && toggle()}>בהיר</button></div></div>
@@ -24,6 +25,8 @@ export function AppearanceSettings() {
         <Toggle label="מרווחים קומפקטיים" hint="יותר תוכן על המסך" checked={store.compact} onChange={store.setCompact} />
       </div>
     </Section>
+    <MascotSettings />
+    </>
   );
 }
 

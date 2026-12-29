@@ -10,6 +10,7 @@ import { podcastLength, prompts } from "../lib/prompts";
 import { geminiTextCall } from "../lib/gemini";
 import { hasSpeechKey, narrateDialogue, providerOf, speechModel, type QuotaNotice, type SpeechProvider } from "../lib/speech";
 import { readText, writeText } from "../lib/storage";
+import { maleVoice } from "../lib/voiceMemory";
 import { useVoices } from "../hooks/useVoices";
 import VoicePicker from "../components/VoicePicker";
 import StylePicker from "../components/StylePicker";
@@ -30,8 +31,8 @@ export default function Podcast() {
   // בספק שהקולות שלו נטענים מהחשבון, בוחרים שני קולות שונים כברירת מחדל.
   useEffect(() => {
     if (loading || !voices.length || (voiceA && voiceB && providerOf(voiceA) === provider)) return;
-    const men = voices.filter((v) => v.gender === "male"), pool = men.length > 1 ? men : voices;
-    setVoicePair([pool[0].id, (pool[1] ?? pool[0]).id]);
+    const first = maleVoice(voices)!.id;
+    setVoicePair([first, maleVoice(voices, first)?.id ?? first]);
   }, [loading, provider, voiceA, voiceB, voices]);
   useEffect(() => { writeText("voicemaster_podcast_script", script); }, [script]);
   const { apiOpts } = store, tracks = store.tracks.filter((t) => t.kind === "podcast"), a = nameA.trim(), b = nameB.trim();

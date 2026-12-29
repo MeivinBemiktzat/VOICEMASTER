@@ -1,3 +1,4 @@
+import { maleVoice } from "../voiceMemory";
 import type { SpeechProgress } from "../speechPipeline";
 import type { AgentHost, AgentTool, Schema, ToolContext } from "./types";
 import * as studio from "../studio/store";
@@ -69,6 +70,16 @@ const describeClip = (c: Clip) => ({
 });
 const summary = () => { const { project } = studio.getStudio(); return { project_duration: round(projectEnd(project)), clips: project.clips.length }; };
 
+/** קולות לשני דוברים. מה שלא צוין מושלם בקול גברי אחר של אותו ספק. */
+async function resolvePair(host: AgentHost, refs: [unknown, unknown]): Promise<[string, string]> {
+  let [a, b] = await Promise.all(refs.map((r) => (r ? resolveVoice(host, r) : "")));
+  if (a && b) return [a, b];
+  const provider = providerOf(a || b || host.voice), voices = await voicesOf(host, provider);
+  a ||= providerOf(host.voice) === provider && host.voice !== b ? host.voice : maleVoice(voices, b)?.id ?? "";
+  b ||= maleVoice(voices, a)?.id ?? "";
+  if (!a || !b) throw new Error("לא נמצאו קולות לדוברים. קרא ל-list_options עם category=voices.");
+  return [a, b];
+}
 async function voicesOf(host: AgentHost, provider: SpeechProvider) {
   if (host.provider === provider && host.voices.length) return host.voices;
   return provider === "elevenlabs" ? listElevenVoices(host.apiOpts) : localizeVoiceOptions(getVoicesForTtsModel(getSelectedTtsModel()));
@@ -142,7 +153,7 @@ export const builtInTools: AgentTool[] = [
     run: ({ text }, { host }) => { host().setDraftText(String(text)); return { ok: true, characters: String(text).length }; },
   },
   {
-    name: "set_voice_and_style", label: "בוחר קול וסגנון", description: "קובע את הקול והסגנון כברירת מחדל לקריינות. קול של ספק אחר מחליף גם את הספק.",
+    name: "set_voice_and_style", label: "בוחר קול וסגנון", description: "קובע את הקול והסגנון לקריינות. קול של ספק אחר מחליף גם את הספק.",
     parameters: obj({ voice: str("מזהה או שם הקול"), style: str("ערך הסגנון") }),
     run: async ({ voice, style }, { host }) => {
       const h = host(), v = await resolveVoice(h, voice), s = resolveStyle(h, style);
@@ -153,7 +164,7 @@ export const builtInTools: AgentTool[] = [
   },
   {
     name: "create_narration", label: "מפיק קריינות", description: "מפיק קריינות מטקסט, שומר בספרייה ומוסיף לאולפן. הטקסט מוקרא מילה במילה. לשינוי הגשה באמצע הטקסט הוסף הנחיה בסוגריים מרובעים, למשל [דרמטי], [צוחק], [הפסקה] או [רגיל]: היא חלה על מה שאחריה ואינה מוקראת. לכמה קולות קרא לכלי כמה פעמים. בלי text מוקראת הטיוטה, וזה חוסך כתיבה חוזרת שלה.",
-    parameters: obj({ text: str("הטקסט להקראה. אם חסר, תוקרא הטיוטה"), voice: str("מזהה או שם קול"), style: str("ערך סגנון מהרשימה, או תיאור חופשי באנגלית, למשל: slow, warm, reassuring"), title: str("שם קצר להקלטה"), ...placement }),
+    parameters: obj({ text: str("הטקסט להקראה. אם חסר, תוקרא הטיוטה"), voice: str("מזהה או שם קול. רק אם המשתמש ביקש קול מסוים; אחרת הקול הנוכחי"), style: str("ערך סגנון מהרשימה, או תיאור חופשי באנגלית, למשל: slow, warm, reassuring"), title: str("שם קצר להקלטה"), ...placement }),
     run: async (args, ctx) => {
       const { host, signal } = ctx, h = host(); requireAccount(h);
       const text = String(args.text || h.draftText).trim();
@@ -161,15 +172,17 @@ export const builtInTools: AgentTool[] = [
       const voice = await resolveVoice(h, args.voice), style = resolveStyle(h, args.style);
       await beforeSpeech(text, voice, ctx);
       const result = await narrate(text, styleInstruction(h.allStyles, style), voice, { ...h.apiOpts, signal, onProgress: speechProgress(ctx) });
+      // קול שהמשתמש ביקש והצליח נשאר הקול הנוכחי גם להמשך.
+      if (args.voice) host().setVoice(voice);
       return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, title: String(args.title || text.slice(0, 40)), voice, style, kind: "narration", sourceText: text, model: speechModel(providerOf(voice)) }, args)), ...(result.notice ? { notice: result.notice } : {}) };
     },
   },
   {
     name: "create_podcast", label: "מפיק דו-שיח", description: "מפיק דו-שיח בשני קולות של אותו ספק. תן script מוכן שבו כל שורה מתחילה בשם הדובר ונקודתיים, או topic (ואם המשתמש ציין אורך, גם minutes) והתסריט ייכתב לבד. העדף topic כשאין תסריט. אפשר לשלב הנחיות קוליות בסוגריים מרובעים.",
-    parameters: obj({ topic: str("נושא ודגשים, במקום תסריט"), minutes: num("אורך בדקות, 1 עד 20. רק אם המשתמש ביקש"), script: str("תסריט מלא"), speaker_a: str("שם דובר ראשון, כפי שמופיע בתסריט"), voice_a: str("קול דובר ראשון"), speaker_b: str("שם דובר שני"), voice_b: str("קול דובר שני"), style: str("סגנון"), title: str("שם"), ...placement }, ["speaker_a", "speaker_b", "voice_a", "voice_b"]),
+    parameters: obj({ topic: str("נושא ודגשים, במקום תסריט"), minutes: num("אורך בדקות, 1 עד 20. רק אם המשתמש ביקש"), script: str("תסריט מלא"), speaker_a: str("שם דובר ראשון, כפי שמופיע בתסריט"), voice_a: str("קול דובר ראשון. חסר: קול גברי"), speaker_b: str("שם דובר שני"), voice_b: str("קול דובר שני. חסר: קול גברי אחר"), style: str("סגנון"), title: str("שם"), ...placement }, ["speaker_a", "speaker_b"]),
     run: async (args, ctx) => {
       const { host, signal, progress } = ctx, h = host(); requireAccount(h);
-      const voices = [await resolveVoice(h, args.voice_a), await resolveVoice(h, args.voice_b)], style = resolveStyle(h, args.style || "podcast");
+      const voices = await resolvePair(h, [args.voice_a, args.voice_b]), style = resolveStyle(h, args.style || "podcast");
       const a = String(args.speaker_a).trim(), b = String(args.speaker_b).trim();
       if (!args.script && !args.topic) throw new Error("חסר נושא או תסריט.");
       if (!args.script) progress("כותב תסריט");

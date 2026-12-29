@@ -1,0 +1,133 @@
+/* דמות המיקרופון. כל התנועות איטיות ומבוססות על transform ו-opacity בלבד. */
+.mascot { position: absolute; bottom: 100%; left: 26px; z-index: 20; margin-bottom: -2px; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 12px; cursor: grab; transform-origin: 50% 20%; }
+.mascot[data-phase="held"] { cursor: grabbing; }
+.mascot:not([data-phase="rest"]) { z-index: 40; will-change: transform; }
+.mascot svg { display: block; overflow: visible; }
+.mascot svg * { transform-box: view-box; }
+.mc-shadow { fill: rgb(var(--shadow, 0 0 0)); opacity: 0.22; transition: opacity 0.6s; }
+.mascot:not([data-phase="rest"]) .mc-shadow { opacity: 0; }
+.mc-figure { transform-origin: 36px 86px; animation: mc-breathe 4.6s ease-in-out infinite; }
+.mc-head { transform-origin: 36px 50px; transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1); }
+.mc-eyes { transform-origin: 36px 26px; animation: mc-blink 5.4s infinite; }
+.mc-follow { transition: transform 0.3s ease-out; }
+.mc-gaze { transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1); }
+.mc-line { fill: none; stroke: #1a1d38; stroke-width: 2.6; stroke-linecap: round; }
+.mc-mouth { stroke: #1a1d38; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transform-origin: 36px 38px; }
+.mc-lamp { fill: #9aa2d0; transition: fill 0.4s; }
+.mc-arm { fill: #4b5390; stroke: #3c4378; stroke-linecap: round; transition: transform 0.75s cubic-bezier(0.4, 0, 0.2, 1); }
+.mc-arm > path { fill: none; stroke-width: 4.6; }
+.mc-arm > circle { stroke: none; }
+.mc-arm-l { transform-origin: 24px 56px; }
+.mc-arm-r { transform-origin: 48px 56px; }
+.mc-leg { transform-origin: 31px 76px; transition: transform 0.6s ease-in-out; }
+.mc-leg-r { transform-origin: 41px 76px; }
+.mc-pop { animation: mc-pop 0.55s ease-out; }
+.mc-chute { transform-origin: 36px 20px; transform: scale(0.1, 0.05); opacity: 0; transition: transform 0.6s cubic-bezier(0.3, 0.9, 0.4, 1), opacity 0.4s; }
+.mascot[data-phase="fall"] .mc-chute { transform: none; opacity: 1; }
+.mc-waves path, .mc-zzz path { fill: none; stroke: rgb(var(--brand)); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.mc-zzz path { stroke: rgb(var(--mute)); stroke-width: 2; }
+.mc-notes path, .mc-zzz path { animation: mc-float 2.8s ease-in-out infinite; }
+.mc-notes path + path, .mc-zzz path + path { animation-delay: -1.4s; }
+
+/* מצבים מתמשכים */
+.mascot[data-state="listening"] .mc-lamp { fill: #ff7a78; }
+.mascot[data-state="listening"] .mc-head { transform: rotate(7deg); }
+.mascot[data-state="listening"] .mc-arm-r { transform: rotate(-116deg); }
+.mascot[data-state="thinking"] .mc-head { transform: rotate(-5deg); }
+.mascot[data-state="thinking"] .mc-gaze { transform: translate(1.6px, -2.6px); }
+.mascot[data-state="thinking"] .mc-arm-r { transform: rotate(155deg); }
+.mc-dots circle { animation: mc-dot 2.1s ease-in-out infinite; }
+.mc-dots circle:nth-child(2) { animation-delay: 0.3s; }
+.mc-dots circle:nth-child(3) { animation-delay: 0.6s; }
+.mascot[data-state="working"] .mc-figure { animation: mc-sway 2.4s ease-in-out infinite; }
+.mascot[data-state="working"] .mc-gaze { transform: translateY(2px); }
+.mascot[data-state="working"] .mc-arm-l { animation: mc-tap-l 1.2s ease-in-out infinite; }
+.mascot[data-state="working"] .mc-arm-r { animation: mc-tap-r 1.2s ease-in-out -0.6s infinite; }
+.mascot[data-state="working"] .mc-mouth { animation: mc-talk 1.2s ease-in-out infinite; }
+.mascot[data-state="asking"] .mc-arm-r { transform: rotate(-106deg); }
+.mascot[data-state="asking"] .mc-head { transform: rotate(-6deg); }
+.mc-ask { transform-origin: 65px 4px; animation: mc-pulse 2.6s ease-in-out infinite; }
+.mascot[data-state="sad"] .mc-head { transform: rotate(-5deg) translateY(1.5px); }
+.mascot[data-state="sad"] .mc-gaze { transform: translateY(2.2px); }
+.mascot[data-state="sleep"] .mc-head { transform: rotate(9deg) translateY(1.5px); }
+.mascot[data-state="sleep"] .mc-figure { animation-duration: 6.4s; }
+
+/* תגובות והפתעות. המשכים תואמים ל-ACT_MS */
+.mascot[data-state="celebrate"] .mc-figure { animation: mc-hop 1.55s ease-in-out 2; }
+.mascot[data-state="celebrate"] .mc-arm-l { transform: rotate(106deg); }
+.mascot[data-state="celebrate"] .mc-arm-r { transform: rotate(-106deg); }
+.mascot[data-state="wave"] .mc-arm-r { animation: mc-wave 2.8s ease-in-out; }
+.mascot[data-state="wave"] .mc-head { transform: rotate(5deg); }
+.mascot[data-state="nod"] .mc-head { animation: mc-nod 1.7s ease-in-out; }
+.mascot[data-state="giggle"] .mc-figure { animation: mc-giggle 0.6s ease-in-out 3; }
+.mascot[data-state="bow"] .mc-figure { animation: mc-bow 2.4s ease-in-out; }
+.mascot[data-state="bow"] .mc-arm-r { transform: rotate(70deg); }
+.mascot[data-state="worry"] .mc-head { animation: mc-shake 1.8s ease-in-out 2; }
+.mascot[data-state="worry"] .mc-arm-l { transform: rotate(-150deg); }
+.mc-drop { animation: mc-drip 1.8s ease-in infinite; }
+.mascot[data-state="dizzy"] .mc-figure { animation: mc-dizzy 3.2s ease-in-out; }
+.mascot[data-state="land"] .mc-figure { animation: mc-land 0.9s ease-out; }
+.mascot[data-state="sing"] .mc-figure, .mascot[data-state="hum"] .mc-figure { animation: mc-sway 2.5s ease-in-out infinite; }
+.mascot[data-state="sing"] .mc-arm-r { transform: rotate(150deg); }
+.mascot[data-state="sing"] .mc-arm-l { animation: mc-sing-l 3.5s ease-in-out infinite; }
+.mascot[data-state="sing"] .mc-mouth { animation: mc-sing 1.75s ease-in-out infinite; }
+.mascot[data-state="look"] .mc-gaze { animation: mc-look 4.8s ease-in-out; }
+.mascot[data-state="look"] .mc-head { animation: mc-turn 4.8s ease-in-out; }
+.mascot[data-state="stretch"] .mc-figure { animation: mc-stretch 3.6s ease-in-out; }
+.mascot[data-state="stretch"] .mc-arm-l { animation: mc-up-l 3.6s ease-in-out; }
+.mascot[data-state="stretch"] .mc-arm-r { animation: mc-up-r 3.6s ease-in-out; }
+.mascot[data-state="music"] .mc-head { animation: mc-groove 1.8s ease-in-out 4; }
+.mascot[data-state="music"] .mc-leg-r { animation: mc-foot 0.9s ease-in-out 8; }
+.mascot[data-state="read"] .mc-arm-l { transform: rotate(-52deg); }
+.mascot[data-state="read"] .mc-arm-r { transform: rotate(52deg); }
+.mascot[data-state="read"] .mc-head { transform: translateY(1.5px); }
+.mascot[data-state="read"] .mc-gaze { animation: mc-scan 3.5s ease-in-out 2; }
+.mascot[data-state="tea"] .mc-arm-r { animation: mc-sip 6.4s ease-in-out; }
+.mc-steam { animation: mc-float 2.6s ease-in-out infinite; }
+.mascot[data-state="yawn"] .mc-head { transform: rotate(-7deg); }
+.mascot[data-state="yawn"] .mc-mouth { animation: mc-yawn 3.2s ease-in-out; }
+.mascot[data-state="yawn"] .mc-arm-l { transform: rotate(-165deg); }
+.mascot[data-state="held"] .mc-figure { animation: none; }
+.mascot[data-state="held"] .mc-arm-l { transform: rotate(110deg); }
+.mascot[data-state="held"] .mc-arm-r { transform: rotate(-110deg); }
+.mascot[data-state="held"] .mc-leg { animation: mc-dangle 1.8s ease-in-out infinite; }
+.mascot[data-state="held"] .mc-leg-r { animation-delay: -0.9s; }
+.mascot[data-mail] .mc-arm-l { animation: none; transform: rotate(-52deg); }
+.mascot[data-mail] .mc-arm-r { animation: none; transform: rotate(52deg); }
+.mc-mail { transform-origin: 36px 66px; animation: mc-pop 0.55s ease-out, mc-letter 5s ease-in-out 1s infinite; }
+/* עצירה מלאה: הדמות משנה הבעה בלבד */
+.mascot[data-still] *, .mascot[data-still] { animation: none !important; transition: none !important; }
+
+@keyframes mc-breathe { 50% { transform: scale(1.012, 0.985); } }
+@keyframes mc-blink { 0%, 93%, 100% { transform: none; } 96.5% { transform: scaleY(0.08); } }
+@keyframes mc-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes mc-hop { 0%, 100% { transform: none; } 14% { transform: scale(1.05, 0.93); } 48% { transform: translateY(-13px) scale(0.985, 1.02); } 84% { transform: scale(1.04, 0.95); } }
+@keyframes mc-wave { 0%, 100% { transform: none; } 18%, 50%, 82% { transform: rotate(-74deg); } 34%, 66% { transform: rotate(-112deg); } }
+@keyframes mc-nod { 0%, 100% { transform: none; } 28%, 72% { transform: translateY(2.6px) rotate(4deg); } 50% { transform: translateY(0.5px) rotate(1deg); } }
+@keyframes mc-giggle { 0%, 100% { transform: none; } 30% { transform: rotate(-2deg) translateY(-1.5px); } 70% { transform: rotate(2deg) translateY(-1.5px); } }
+@keyframes mc-bow { 0%, 100% { transform: none; } 38%, 60% { transform: rotate(13deg) scaleY(0.96); } }
+@keyframes mc-shake { 0%, 100% { transform: none; } 25% { transform: rotate(-5deg); } 75% { transform: rotate(5deg); } }
+@keyframes mc-dizzy { 0%, 100% { transform: none; } 18% { transform: rotate(-9deg); } 42% { transform: rotate(8deg); } 66% { transform: rotate(-5deg); } 85% { transform: rotate(3deg); } }
+@keyframes mc-land { 0% { transform: none; } 32% { transform: scale(1.07, 0.9); } 68% { transform: scale(0.985, 1.02); } 100% { transform: none; } }
+@keyframes mc-stretch { 0%, 100% { transform: none; } 40%, 62% { transform: scale(0.97, 1.07); } }
+@keyframes mc-up-l { 0%, 100% { transform: none; } 38%, 64% { transform: rotate(110deg); } }
+@keyframes mc-up-r { 0%, 100% { transform: none; } 38%, 64% { transform: rotate(-110deg); } }
+@keyframes mc-look { 0%, 100% { transform: none; } 16%, 36% { transform: translateX(-3px); } 54%, 80% { transform: translate(3px, -0.8px); } }
+@keyframes mc-turn { 0%, 100% { transform: none; } 18%, 36% { transform: rotate(-6deg); } 56%, 80% { transform: rotate(6deg); } }
+@keyframes mc-scan { 0%, 100% { transform: translate(-2px, 2.4px); } 45% { transform: translate(2px, 2.4px); } 55% { transform: translate(-2px, 3px); } 95% { transform: translate(2px, 3px); } }
+@keyframes mc-groove { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg) translateY(1.5px); } }
+@keyframes mc-foot { 0%, 100% { transform: none; } 50% { transform: rotate(-14deg); } }
+@keyframes mc-dangle { 0%, 100% { transform: rotate(9deg); } 50% { transform: rotate(-9deg); } }
+@keyframes mc-tap-l { 0%, 100% { transform: rotate(-30deg); } 50% { transform: rotate(-58deg); } }
+@keyframes mc-tap-r { 0%, 100% { transform: rotate(30deg); } 50% { transform: rotate(58deg); } }
+@keyframes mc-sing-l { 0%, 100% { transform: rotate(35deg); } 50% { transform: rotate(80deg); } }
+@keyframes mc-sing { 0%, 100% { transform: scale(0.75, 0.45); } 35% { transform: none; } 60% { transform: scale(0.85, 0.7); } 80% { transform: scale(1.05, 1); } }
+@keyframes mc-talk { 0%, 100% { transform: scaleY(0.35); } 50% { transform: none; } }
+@keyframes mc-yawn { 0%, 100% { transform: scale(0.5, 0.25); } 40%, 65% { transform: scale(1.1, 1.15); } }
+@keyframes mc-sip { 0%, 100% { transform: rotate(60deg); } 30%, 48%, 70%, 86% { transform: rotate(138deg); } 59% { transform: rotate(112deg); } }
+@keyframes mc-float { 0% { transform: translateY(5px); opacity: 0; } 35%, 60% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
+@keyframes mc-dot { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+@keyframes mc-pulse { 0%, 100% { transform: none; } 50% { transform: scale(1.1); } }
+@keyframes mc-drip { 0% { transform: translateY(-2px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(12px); opacity: 0; } }
+@keyframes mc-pop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mc-letter { 0%, 80%, 100% { transform: none; } 86%, 94% { transform: rotate(-3deg); } 90% { transform: rotate(3deg); } }

@@ -10,6 +10,7 @@ import { hasSpeechKey, providerOf, type SpeechProvider } from "./speech";
 import { forgetEleven } from "./elevenlabs";
 import { setUsageAccount } from "./usage";
 import { notify } from "./notify";
+import { adoptLocalVoices, cleanVoices, mergeVoices, readVoices, rememberVoice, startingVoice, writeVoices } from "./voiceMemory";
 
 export interface NewTrack {
   blob: Blob; title: string; voice: string; style: string; kind: TrackKind; duration?: number; sourceText?: string; model?: string;
@@ -107,17 +108,36 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [customStyles, setCustomStyles] = useState<StyleOption[]>(() => readStoredArray<StyleOption>(STORAGE_KEYS.customStyles));
   const [tracks, setTracks] = useState<Track[]>([]);
   const [draftText, setDraftText] = usePersistentText(STORAGE_KEYS.draft, "");
-  const [voice, setVoice] = usePersistentText(STORAGE_KEYS.voice, "Charon");
+  const [voice, showVoice] = useState(() => startingVoice(readVoices(ownerId || LOCAL_OWNER)));
+  // מה שנבחר בביקור הזה, לכל ספק. נשמר לביקור הבא רק אחרי שהופקה קריינות בקול הזה.
+  const picked = useRef<Partial<Record<SpeechProvider, string>>>({}), lastOwner = useRef<string | null>(null);
+  const setVoice = useCallback((id: string) => { picked.current[providerOf(id)] = id; showVoice(id); }, []);
+  useEffect(() => {
+    if (!ownerId) return;
+    if (lastOwner.current && lastOwner.current !== ownerId) picked.current = {};
+    lastOwner.current = ownerId;
+    const suggest = (memory: ReturnType<typeof readVoices>) => { if (!Object.keys(picked.current).length) showVoice(startingVoice(memory)); };
+    if (ownerId === LOCAL_OWNER) return suggest(readVoices(ownerId));
+    suggest(adoptLocalVoices(ownerId));
+    let active = true;
+    // הקול שהופק במכשיר אחר, אם הוא חדש יותר.
+    fetch("/api/voiceovers", { credentials: "same-origin" }).then(async (r) => {
+      if (!r.ok || !active) return;
+      const merged = mergeVoices(readVoices(ownerId), cleanVoices((await r.json()).voices));
+      if (!active) return;
+      writeVoices(ownerId, merged); suggest(merged);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [ownerId]);
   const [style, setStyle] = usePersistentText(STORAGE_KEYS.style, "professional");
   const [elevenKey, saveElevenKey] = usePersistentText(STORAGE_KEYS.elevenKey, ""), [groqKey, saveGroqKey] = usePersistentText(STORAGE_KEYS.groqKey, "");
   const setElevenKey = useCallback((key: string) => { forgetEleven(); saveElevenKey(key.trim()); }, [saveElevenKey]), setGroqKey = useCallback((key: string) => saveGroqKey(key.trim()), [saveGroqKey]);
   const provider = providerOf(voice);
-  // לכל ספק נזכר הקול האחרון שנבחר בו.
   const setProvider = useCallback((next: SpeechProvider) => {
     if (next === providerOf(voice)) return;
-    writeText(`${STORAGE_KEYS.voice}_${providerOf(voice)}`, voice);
-    setVoice(readText(`${STORAGE_KEYS.voice}_${next}`, next === "elevenlabs" ? "el:JBFqnCBsd6RMkjVDRZzb" : "Charon"));
-  }, [setVoice, voice]);
+    picked.current[providerOf(voice)] ??= voice;
+    setVoice(picked.current[next] ?? startingVoice(readVoices(ownerId || LOCAL_OWNER), next));
+  }, [ownerId, setVoice, voice]);
   const { isDark } = useDarkMode();
   const [storageReady, setStorageReady] = useState(false);
   const [accent, setAccentState] = useState(readAccent);
@@ -179,6 +199,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const record: LocalTrack = { ...input, ownerId: ownerId || LOCAL_OWNER, id: crypto.randomUUID(), createdAt: Date.now() };
     // קודם שומרים את האודיו, ורק אחר כך מעדכנים סטטיסטיקה: תקלה בשרת לעולם לא תאבד הקלטה.
     try { await saveTrack(record); } catch (error) { throw new Error(storageMessage(error)); }
+    if (input.kind === "narration") rememberVoice(record.ownerId, input.voice);
     void navigator.storage?.persist?.().catch(() => false);
     const track = withUrl(record);
     setTracks((prev) => [track, ...prev]);
@@ -186,7 +207,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (user && (input.kind === "narration" || input.kind === "podcast")) {
       void fetch("/api/voiceovers", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: input.kind, characters: input.sourceText?.length ?? 0 }),
+        body: JSON.stringify({ kind: input.kind, voice: input.kind === "narration" ? input.voice : undefined, characters: input.sourceText?.length ?? 0 }),
       }).catch(() => undefined);
     }
     return track;

@@ -80,6 +80,8 @@ export const key=(userId:string,suffix:string)=>`users/${userId}/${suffix}`;
 export const statsKey="_system/stats.json";
 export const usersKey="_system/users.json";
 export const profileKey=(userId:string)=>key(userId,"profile.json");
+/** הקול האחרון בכל ספק. בקובץ נפרד מהפרופיל, כדי ששמירה שלו לא תדרוס עדכון אחר של הפרופיל. */
+export const voicesKey=(userId:string)=>key(userId,"voices.json");
 export const avatarKey=(userId:string,extension:string)=>key(userId,`avatar.${extension}`);
 
 export function canonicalUsername(value:string){return value.trim().replace(/\s+/g,"-").toLocaleLowerCase("he-IL");}

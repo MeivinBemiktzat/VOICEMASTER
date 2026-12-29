@@ -5,11 +5,17 @@ import { useAppStore } from "../lib/AppStore";
 import { useAuth } from "../lib/AuthContext";
 import { useVoices } from "../hooks/useVoices";
 import { answerAgent, chatById, loadAgent, openChat, setAgentHost, stopAgent, useAgent } from "../lib/agent/agent";
+import { providerOf } from "../lib/speech";
+import { isElevenVoice } from "../lib/elevenlabs";
+import { maleVoice } from "../lib/voiceMemory";
 import type { AgentHost } from "../lib/agent/types";
 
 /** מחבר את הסוכן לנתוני האתר. נשאר טעון בכל העמודים, כדי שמשימה תמשיך גם כשעוברים ביניהם. */
 export function AgentBridge() {
   const store = useAppStore(), { canCreate } = useAuth(), navigate = useNavigate(), { pathname } = useLocation(), { voices } = useVoices();
+  // קול שנמחק מחשבון ElevenLabs לא יפיל את ההפקה הבאה.
+  const { voice, setVoice } = store;
+  useEffect(() => { if (providerOf(voice) === "elevenlabs" && voices.length && isElevenVoice(voices[0].id) && !voices.some((v) => v.id === voice)) setVoice(maleVoice(voices)!.id); }, [voice, voices, setVoice]);
   const host = useRef<AgentHost>(null as unknown as AgentHost);
   host.current = { ...store, voices, canCreate, page: pathname, navigate: (path) => navigate(path) };
   useEffect(() => setAgentHost(() => host.current), []);

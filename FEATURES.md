@@ -18,6 +18,8 @@ React 18, TypeScript, Vite ו-Tailwind בצד הלקוח. פונקציות Verce
 | `src/lib/music.ts`, `sfx.ts` | מוזיקה ואפקטים קוליים |
 | `src/lib/speech.ts`, `speechPipeline.ts`, `speechCache.ts` | שכבה משותפת לשני ספקי הקריינות: חלוקה, בדיקה, התקדמות ושימוש חוזר בקטעים |
 | `src/lib/elevenlabs.ts` | מודלים, קולות, קריינות, פודקאסט, מוזיקה, אפקטים, ניקוי קול, החלפת קול ותמלול |
+| `src/lib/voiceMemory.ts` | הקול האחרון שהפיק קריינות בהצלחה, לכל ספק ולכל חשבון. ברירת המחדל: קול גברי |
+| `src/lib/mascot.ts`, `components/Mascot.tsx`, `mascot.css` | דמות המיקרופון בצ'אט: תגובות, הפתעות וירידה עם מצנח |
 | `src/lib/transcribe.ts`, `whisper.worker.ts` | תמלול: במכשיר (Transformers.js), Groq, Gemini או ElevenLabs |
 | `src/lib/usage.ts`, `notify.ts`, `a11y.ts`, `phone.ts` | מכסות ועלויות, התראות, נגישות, מערכת טלפונית |
 | `src/pages/settings/` | עמודי ההגדרות, אחד לכל קטגוריה: `/settings/<קטגוריה>` |
