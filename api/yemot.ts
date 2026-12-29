@@ -18,7 +18,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const origin = req.headers.origin;
     if (origin && new URL(origin).host !== req.headers.host) return res.status(403).json({ error: "הבקשה אינה מורשית" });
     const userId = authenticatedUserId(req);
-    if (!userId) return res.status(401).json({ code: "account", error: "כדי לעבוד עם המערכת הטלפונית יש להתחבר לחשבון VoiceMaster." });
+    if (!userId) return res.status(401).json({ code: "account", error: "כדי לעבוד עם המערכת הטלפונית יש להתחבר לחשבון במאסטר קול." });
     const action = String(req.query.action || ""), body = Buffer.isBuffer(req.body) ? {} : typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
 
     if (action === "login") {

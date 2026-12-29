@@ -37,7 +37,7 @@ export default function UsageSettings() {
         <div className="flex flex-wrap items-center gap-3 text-sm text-mute"><span className="tabular-nums">{n(cache.count)} קטעים, {(cache.bytes / 1e6).toFixed(1)} מ״ב</span><button className="btn btn-quiet !min-h-9" disabled={!cache.count} onClick={() => void clearSpeechCache().then(speechCacheSize).then((c) => { setCache(c); toast("הקטעים השמורים נמחקו. הספרייה לא השתנתה", "success"); })}>ניקוי</button></div>
       </Section>
       <Section title="פרטיות">
-        <Toggle label="שיתוף נתוני שימוש עם הנהלת האתר" hint="רק למשתמשים מחוברים: סוג הפעולה, המודל, האורך, הזמן והעלות. הטקסטים, ההקלטות והמפתחות לא נשלחים." checked={share} onChange={(v) => { setShare(v); setSharesUsage(v); }} />
+        <Toggle label="שיתוף נתוני שימוש עם הנהלת האתר" hint="רק למשתמשים מחוברים: סוג הפעולה, המודל, האורך, הזמן והעלות, ובפודקאסט גם הכותרת, הקולות והסגנון. הטקסטים, ההקלטות והמפתחות לא נשלחים. כשהשיתוף כבוי נרשמים בפודקאסט רק התאריך, האורך, הספק ומספר התווים." checked={share} onChange={(v) => { setShare(v); setSharesUsage(v); }} />
         <p className="text-xs text-mute">עוד על מה נשמר ואיפה, <Link to="/about" className="font-bold text-brand underline">בעמוד האודות</Link>.</p>
       </Section>
     </>

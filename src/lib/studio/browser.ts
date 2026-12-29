@@ -15,6 +15,8 @@ import { PATTERN_PREFIX, projectEnd, type Clip } from "./types";
 export type BrowserItem =
   | { type: "track" | "source" | "sfx" | "beat" | "mood" | "pattern" | "effect"; id: string; name: string }
   | { type: "instrument"; id: string; name: string };
+/** קובצי שמע, וגם וידאו שממנו נלקח פס הקול. הסיומות עוזרות במכשירים שלא מזהים את סוג הקובץ. */
+export const MEDIA_FILES = "audio/*,video/mp4,video/webm,video/quicktime,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac";
 export const DRAG_TYPE = "application/x-voicemaster-item";
 
 type Preview = { name: string; key: string; peaks: Float32Array | null; duration: number; playing: boolean; error?: boolean };

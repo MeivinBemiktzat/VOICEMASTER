@@ -7,7 +7,7 @@ import { patternIdOf, projectEnd } from "../../lib/studio/types";
 import { allEffects, isLiveEffect } from "../../lib/studio/effects";
 import { BEATS } from "../../lib/studio/patterns";
 import { PRESETS } from "../../lib/studio/instruments";
-import { DRAG_TYPE, editableMood, itemKey, placeItem, previewPosition, togglePreview, usePreview, type BrowserItem } from "../../lib/studio/browser";
+import { DRAG_TYPE, MEDIA_FILES, editableMood, itemKey, placeItem, previewPosition, togglePreview, usePreview, type BrowserItem } from "../../lib/studio/browser";
 import { AMBIENT, SOUND_EFFECTS } from "../../lib/sfx";
 import { elevenSound } from "../../lib/elevenlabs";
 import { decodeBlob } from "../../lib/studio/engine";
@@ -109,7 +109,7 @@ export default function Browser({ onFiles }: { onFiles: (files: File[]) => void 
   return (
     <div className="flex h-full min-h-0 flex-col" data-guide="studio.browser">
       <div className="space-y-2 border-b border-line p-2.5">
-        <label className="btn btn-outline w-full cursor-pointer !min-h-9" data-guide="studio.upload"><Upload size={15} />העלאת קובץ שמע<input type="file" accept="audio/*" multiple className="sr-only" onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} /></label>
+        <label className="btn btn-outline w-full cursor-pointer !min-h-9" data-guide="studio.upload"><Upload size={15} />העלאת קובץ שמע<input type="file" accept={MEDIA_FILES} multiple className="sr-only" onChange={(e) => { onFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} /></label>
         <div className="relative"><Search size={14} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-mute" /><input value={query} onChange={(e) => setQuery(e.target.value)} className="field !py-1.5 !ps-8" placeholder="חיפוש צלילים, כלים והקלטות" aria-label="חיפוש בדפדפן" /></div>
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-1.5">

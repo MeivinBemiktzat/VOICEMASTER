@@ -17,7 +17,7 @@ const GUIDES: Guide[] = [
   {
     id: "elevenlabs", name: "ElevenLabs", use: "קולות טבעיים במיוחד, מוזיקה, אפקטים לפי תיאור, החלפת קול וניקוי רעש. ספק נוסף, לא חובה.", price: "יש תוכנית חינמית עם מכסת קרדיטים חודשית. חלק מהיכולות, כמו מוזיקה, דורשות תוכנית בתשלום.",
     open: { href: "https://elevenlabs.io/app/settings/api-keys", label: "פתיחת עמוד המפתחות של ElevenLabs" },
-    steps: [<>היכנסו ל-<A href="https://elevenlabs.io/app/settings/api-keys">עמוד המפתחות של ElevenLabs</A> והירשמו או התחברו.</>, <>לחצו על <b dir="ltr">Create API Key</b> ותנו למפתח שם, למשל VoiceMaster.</>, <>אם המפתח מוגבל להרשאות, אפשרו: <span dir="ltr">Text to Speech, Speech to Speech, Speech to Text, Sound Effects, Audio Isolation, Music, Voices (Read), Models (Read), User (Read)</span>.</>, "העתיקו את המפתח. הוא מוצג פעם אחת בלבד, ומתחיל ב-sk_.", <>הדביקו אותו <Link to="/settings/keys" className="font-bold text-brand underline">בעמוד המפתחות באתר</Link>. הקולות והמודלים ייטענו לבד.</>],
+    steps: [<>היכנסו ל-<A href="https://elevenlabs.io/app/settings/api-keys">עמוד המפתחות של ElevenLabs</A> והירשמו או התחברו.</>, <>לחצו על <b dir="ltr">Create API Key</b> ותנו למפתח שם, למשל מאסטר קול.</>, <>אם המפתח מוגבל להרשאות, אפשרו: <span dir="ltr">Text to Speech, Speech to Speech, Speech to Text, Sound Effects, Audio Isolation, Music, Voices (Read), Models (Read), User (Read)</span>.</>, "העתיקו את המפתח. הוא מוצג פעם אחת בלבד, ומתחיל ב-sk_.", <>הדביקו אותו <Link to="/settings/keys" className="font-bold text-brand underline">בעמוד המפתחות באתר</Link>. הקולות והמודלים ייטענו לבד.</>],
     problems: [["המפתח נשמר אבל אין קולות", "למפתח חסרה הרשאה לקריאת קולות. ערכו אותו ב-ElevenLabs והוסיפו Voices (Read)."], ["נגמרו הקרדיטים", <>היתרה מוצגת <Link to="/settings/usage" className="font-bold text-brand underline">בעמוד השימוש</Link>, יחד עם תאריך החידוש.</>], ["הקול נחסם בתוכנית החינמית", "חלק מהקולות שבספרייה זמינים ב-API רק בתוכנית בתשלום. בחרו קול מובנה."]],
   },
   {
@@ -29,7 +29,10 @@ const GUIDES: Guide[] = [
 ];
 
 export default function KeysGuide() {
-  const store = useAppStore(), has: Record<string, boolean> = { gemini: !!store.currentApiKey, elevenlabs: !!store.elevenKey, groq: !!store.groqKey };
+  const store = useAppStore();
+  return <KeysGuideView has={{ gemini: !!store.currentApiKey, elevenlabs: !!store.elevenKey, groq: !!store.groqKey }} google={<GoogleKey />} />;
+}
+export function KeysGuideView({ has, google }: { has: Record<string, boolean>; google?: ReactNode }) {
   return (
     <div className="mx-auto max-w-3xl" data-guide="guide.keys">
       <PageHeader title="מדריך ליצירת מפתחות" text="מפתח API הוא קוד אישי שמחבר את האתר לספק. מפתח אחד של Gemini מספיק כדי להתחיל." />
@@ -39,7 +42,7 @@ export default function KeysGuide() {
           <section key={g.id} id={g.id} className="card scroll-mt-20" aria-labelledby={`${g.id}-title`}>
             <div className="flex flex-wrap items-center gap-3"><h2 id={`${g.id}-title`} className="font-display text-xl text-ink">{g.name}</h2>{has[g.id] && <span className="text-sm font-bold text-ok">מפתח מוגדר</span>}</div>
             <p className="mt-1.5 text-sm leading-6 text-ink">{g.use}</p><p className="mt-1 text-sm leading-6 text-mute">{g.price}</p>
-            {g.id === "gemini" && <GoogleKey />}
+            {g.id === "gemini" && google}
             <ol className="mt-4 space-y-2.5">{g.steps.map((s, i) => <li key={i} className="flex gap-3 text-sm leading-7 text-ink"><span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-xs font-bold text-brand">{i + 1}</span><span className="min-w-0">{s}</span></li>)}</ol>
             <div className="mt-4 flex flex-wrap gap-2"><a className="btn btn-primary" href={g.open.href} target="_blank" rel="noreferrer">{g.open.label}<ExternalLink size={15} /></a><Link className="btn btn-quiet" to="/settings/keys">הדבקת המפתח באתר</Link></div>
             <div className="mt-5 border-t border-line pt-3"><h3 className="mb-1 text-sm font-bold text-ink">אם משהו לא עובד</h3>{g.problems.map(([q, a]) => <details key={q} className="border-b border-line/60 py-2 last:border-0"><summary className="cursor-pointer text-sm font-medium text-ink">{q}</summary><p className="mt-1.5 text-sm leading-6 text-mute">{a}</p></details>)}</div>

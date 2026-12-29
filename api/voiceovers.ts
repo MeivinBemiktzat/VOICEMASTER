@@ -1,3 +1,4 @@
+import { cleanPodcasts, storePodcasts } from "./_lib/podcasts.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { randomUUID } from "node:crypto";
 import { getJson, putJson, requireUser, updateStats, sendFailure, voicesKey } from "./_lib/storage.js";
@@ -35,13 +36,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (req.method === "POST") {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+      // רישום פודקאסטים שהופקו לפני שהרישום נוסף, או שהדיווח עליהם נכשל. אינו נספר שוב בסטטיסטיקה.
+      if (body.kind === "podcasts") return res.status(200).json({ ok: true, added: await storePodcasts(user.userId, cleanPodcasts(body.podcasts)) });
       const sourceText = typeof body.sourceText === "string" ? body.sourceText : "";
       // הטקסט עצמו אינו נשלח עוד. לשוניות ישנות שעדיין שולחות אותו נספרות באותה דרך.
       const chars = Math.min(1_000_000, Math.max(0, Math.floor(Number(body.characters ?? sourceText.length)) || 0));
       log("voiceover_authorized", { userId: user.userId, username: user.username, characters: chars });
       await updateStats({ voiceoversCreated: 1, totalCharacters: chars });
       if (body.kind === "narration") await keepVoice(user.userId, body.voice).catch((error) => console.warn("[VoiceMaster][voiceovers] voice not kept:", error?.message));
-      return res.status(200).json({ ok: true, user: { userId: user.userId, username: user.username } });
+      let recorded = false;
+      if (body.kind === "podcast" && body.podcast) { try { const records = cleanPodcasts([body.podcast]); await storePodcasts(user.userId, records); recorded = records.length > 0; } catch (error: any) { console.warn("[VoiceMaster][voiceovers] podcast not recorded:", error?.message); } }
+      return res.status(200).json({ ok: true, recorded, user: { userId: user.userId, username: user.username } });
     }
 
     return sendError(res, 405, "Method not allowed");

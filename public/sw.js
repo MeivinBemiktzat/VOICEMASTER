@@ -8,7 +8,7 @@ self.addEventListener("push", (event) => {
     const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     // כשהאתר פתוח ומוצג הוא מציג את ההתראה בעצמו.
     if (pages.some((page) => page.visibilityState === "visible" && page.focused)) { pages.forEach((page) => page.postMessage({ type: "voicemaster:check" })); return; }
-    await self.registration.showNotification(String(data.title || "VoiceMaster"), { body: String(data.body || ""), icon: "/voicemaster-logo.png", tag: String(data.tag || "voicemaster"), dir: "rtl", lang: "he", data: { href: data.href } });
+    await self.registration.showNotification(String(data.title || "מאסטר קול"), { body: String(data.body || ""), icon: "/voicemaster-logo.png", tag: String(data.tag || "voicemaster"), dir: "rtl", lang: "he", data: { href: data.href } });
   })());
 });
 self.addEventListener("notificationclick", (event) => {

@@ -51,13 +51,15 @@ export default function AudioEditor() {
   // יציאה מהעמוד באמצע הקלטה משחררת את המיקרופון; ההשמעה עצמה יכולה להימשך.
   useEffect(() => () => { if (mic.current) { mic.current.recorder.cancel(); mic.current = null; player.stop(); } stopPattern(); stopPreview(); }, []);
 
-  const addFiles = useCallback(async (files: File[], at?: { start: number; trackId?: string }) => {
+  const addFiles = useCallback(async (files: File[], at?: { start?: number; trackId?: string; ownTracks?: boolean }) => {
     let start = at?.start;
     for (const file of files) {
       setLoading(file.name);
       await attempt(async () => {
-        const clip = await studio.addAudio({ blob: file, name: file.name.replace(/\.[^.]+$/, ""), kind: "upload" }, { start, trackId: at?.trackId });
-        if (start !== undefined) start = clip.start + clip.length;
+        const name = file.name.replace(/\.[^.]+$/, "");
+        // קבצים שנבחרו מתפריט הערוצים מקבלים ערוץ משלהם, וכולם מתחילים מאותה נקודה.
+        const clip = await studio.addAudio({ blob: file, name, kind: "upload" }, at?.ownTracks ? { start, newTrack: name } : { start, trackId: at?.trackId });
+        if (start !== undefined && !at?.ownTracks) start = clip.start + clip.length;
       });
     }
     setLoading(null);

@@ -4,7 +4,7 @@ import * as studio from "../../lib/studio/store";
 import { useStudio } from "../../lib/studio/store";
 import { mapClips, mapTrack, removeClips, snapTime, trimClip } from "../../lib/studio/edits";
 import { gridStep, snapStep } from "../../lib/studio/grid";
-import { DRAG_TYPE, placeItem } from "../../lib/studio/browser";
+import { DRAG_TYPE, MEDIA_FILES, placeItem } from "../../lib/studio/browser";
 import { barSeconds, clipDuration, clipEnd, patternIdOf, projectEnd, usableDuration, type AutomationPoint, type Clip, type StudioTrack, type TrackRole } from "../../lib/studio/types";
 import { useAppStore } from "../../lib/AppStore";
 import { meters, onPlayhead, playbackStatus, playhead, seek } from "../../lib/studio/player";
@@ -31,10 +31,10 @@ export const TRACK_HUES = [220, 265, 310, 345, 15, 42, 90, 150, 178, 200];
 
 type Drag = { mode: "move" | "start" | "end" | "fadeIn" | "fadeOut" | "slip"; clip: Clip; ids: string[]; x: number; y: number; moved: boolean };
 
-export default function Timeline({ onPick, onFiles }: { onPick: () => void; onFiles: (files: File[], at: { start: number; trackId?: string }) => void }) {
+export default function Timeline({ onPick, onFiles }: { onPick: () => void; onFiles: (files: File[], at: { start?: number; trackId?: string; ownTracks?: boolean }) => void }) {
   const { project, sources, selection, selectedTrack, range, tool, zoom, view: look } = useStudio(), { isDark } = useDarkMode(), showToast = useToast(), { tracks: library } = useAppStore(), LANE = look.lane;
   const [menu, setMenu] = useState<{ x: number; y: number; clip: Clip; time: number } | null>(null);
-  const scroller = useRef<HTMLDivElement>(null), cursor = useRef<HTMLDivElement>(null), guide = useRef<HTMLDivElement>(null), anchor = useRef<{ time: number; x: number } | null>(null);
+  const picker = useRef<HTMLInputElement>(null), scroller = useRef<HTMLDivElement>(null), cursor = useRef<HTMLDivElement>(null), guide = useRef<HTMLDivElement>(null), anchor = useRef<{ time: number; x: number } | null>(null);
   const [view, setView] = useState({ left: 0, width: 1000 }), [head, setHead] = useState(168);
   const end = projectEnd(project), width = Math.max(view.width - head, (end + 20) * zoom);
 
@@ -219,8 +219,11 @@ export default function Timeline({ onPick, onFiles }: { onPick: () => void; onFi
         <div className="sticky top-0 z-30 flex border-b border-line bg-surface" style={{ height: RULER }}>
           <div className="sticky left-0 z-10 shrink-0 border-r border-line bg-surface" style={{ width: head }}>
             <Menu button={(p) => <button {...p} dir="rtl" className="flex h-[43px] w-full items-center justify-center gap-1.5 text-xs font-bold text-mute hover:bg-soft hover:text-ink"><Plus size={14} />ערוץ</button>}>
-              <div dir="rtl">{(Object.keys(ROLE) as TrackRole[]).map((r) => { const { icon: Icon, label } = ROLE[r]; return <button key={r} className="menu-item" onClick={() => studio.addTrack(r)}><Icon size={16} />ערוץ {label}</button>; })}</div>
+              <div dir="rtl">{(Object.keys(ROLE) as TrackRole[]).map((r) => { const { icon: Icon, label } = ROLE[r]; return <button key={r} className="menu-item" onClick={() => studio.addTrack(r)}><Icon size={16} />ערוץ {label}</button>; })}
+                <div className="my-1 border-t border-line" />
+                <button className="menu-item" data-testid="track-upload" onClick={() => picker.current?.click()}><Upload size={16} />העלאת קבצים מהמחשב</button></div>
             </Menu>
+            <input ref={picker} type="file" accept={MEDIA_FILES} multiple hidden data-testid="track-files" aria-label="העלאת קבצים מהמחשב לערוצים חדשים" onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onFiles(files, { start: playhead(), ownTracks: true }); }} />
           </div>
           <div className="relative flex-1 cursor-pointer overflow-hidden" style={{ touchAction: "none" }} onPointerDown={onRuler} data-testid="ruler">
             {project.loop && <div className="absolute inset-y-0 bg-brand/25" style={{ left: project.loop.start * zoom, width: (project.loop.end - project.loop.start) * zoom }} />}
@@ -267,7 +270,7 @@ export default function Timeline({ onPick, onFiles }: { onPick: () => void; onFi
           <div dir="rtl" className="sticky left-0 flex flex-col items-center gap-3 px-6 py-10 text-center" style={{ width: view.width }}>
             <p className="text-lg font-bold text-ink">הציר ריק</p>
             <p className="max-w-sm text-sm leading-6 text-mute">גררו לכאן הקלטה, מקצב או אפקט מהדפדפן, העלו קובץ, או הקליטו במיקרופון.</p>
-            <label className="btn btn-primary cursor-pointer"><Upload size={16} />העלאת קובץ<input type="file" accept="audio/*" multiple className="sr-only" onChange={(e) => { onFiles(Array.from(e.target.files ?? []), { start: 0 }); e.target.value = ""; }} /></label>
+            <label className="btn btn-primary cursor-pointer"><Upload size={16} />העלאת קובץ<input type="file" accept={MEDIA_FILES} multiple className="sr-only" onChange={(e) => { onFiles(Array.from(e.target.files ?? []), { start: 0 }); e.target.value = ""; }} /></label>
           </div>
         )}
       </div>

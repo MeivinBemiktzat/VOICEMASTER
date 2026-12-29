@@ -9,6 +9,7 @@ import { useDarkMode } from "../hooks/useDarkMode";
 import { hasSpeechKey, providerOf, type SpeechProvider } from "./speech";
 import { forgetEleven } from "./elevenlabs";
 import { setUsageAccount } from "./usage";
+import { markSent, podcastRecord, sendMissing } from "./podcastLog";
 import { notify } from "./notify";
 import { adoptLocalVoices, cleanVoices, mergeVoices, readVoices, rememberVoice, startingVoice, writeVoices } from "./voiceMemory";
 
@@ -184,6 +185,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       [...urls.current.keys()].forEach((id) => { if (!ids.has(id)) release(id); });
       setTracks(loaded.map(withUrl));
       setStorageReady(true);
+      void sendMissing(ownerId, loaded).catch(() => undefined);
     })().catch((error) => { console.error("[VoiceMaster][library]", error); if (active) setStorageReady(false); });
     return () => { active = false; };
   }, [ownerId, release, withUrl]);
@@ -207,8 +209,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     if (user && (input.kind === "narration" || input.kind === "podcast")) {
       void fetch("/api/voiceovers", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: input.kind, voice: input.kind === "narration" ? input.voice : undefined, characters: input.sourceText?.length ?? 0 }),
-      }).catch(() => undefined);
+        body: JSON.stringify({ kind: input.kind, voice: input.kind === "narration" ? input.voice : undefined, characters: input.sourceText?.length ?? 0, podcast: input.kind === "podcast" ? podcastRecord(track) : undefined }),
+      }).then(async (response) => { if (response.ok && input.kind === "podcast" && (await response.json()).recorded) markSent(record.ownerId, [record.id]); }).catch(() => undefined);
     }
     return track;
   }, [ownerId, user, withUrl]);

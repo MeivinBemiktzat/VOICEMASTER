@@ -2,6 +2,11 @@ import { lazy } from "react";
 import { Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import Home from "./pages/Home";
+// העמודים הציבוריים נטענים מיד, כדי שהתוכן שכבר מוצג מהקובץ הסטטי לא יתחלף לרגע בסימן טעינה.
+import About from "./pages/About";
+import KeysGuide from "./pages/KeysGuide";
+import NotFound from "./pages/NotFound";
+import ServicePage, { ServicesHub } from "./pages/services/Services";
 
 const Narration = lazy(() => import("./pages/Narration"));
 const Podcast = lazy(() => import("./pages/Podcast"));
@@ -12,12 +17,10 @@ const History = lazy(() => import("./pages/History"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Tools = lazy(() => import("./pages/Tools"));
 const Phone = lazy(() => import("./pages/Phone"));
-const KeysGuide = lazy(() => import("./pages/KeysGuide"));
 const AuthPage = lazy(() => import("./pages/Auth"));
 const Admin = lazy(() => import("./pages/Admin"));
 const Updates = lazy(() => import("./pages/Updates"));
 const Contact = lazy(() => import("./pages/Contact"));
-const About = lazy(() => import("./pages/About"));
 
 export default function App() {
   return (
@@ -40,8 +43,10 @@ export default function App() {
         <Route path="/admin" element={<Admin />} />
         <Route path="/updates" element={<Updates />} />
         <Route path="/contact" element={<Contact />} />
+        <Route path="/services" element={<ServicesHub />} />
+        <Route path="/services/:service" element={<ServicePage />} />
         <Route path="/about" element={<About />} />
-        <Route path="*" element={<Home />} />
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );

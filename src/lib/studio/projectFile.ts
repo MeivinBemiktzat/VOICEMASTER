@@ -15,8 +15,8 @@ export async function exportProjectFile(): Promise<Blob> {
 export async function importProjectFile(file: Blob) {
   const files = await readZip(file), json = files.get("project.json");
   let data: any;
-  try { data = JSON.parse(await json!.text()); } catch { throw new Error("הקובץ אינו גיבוי תקין של VoiceMaster."); }
-  if (data?.format !== "voicemaster-project" || !Array.isArray(data.project?.clips) || !Array.isArray(data.project?.tracks) || !Array.isArray(data.sources)) throw new Error("הקובץ אינו גיבוי תקין של VoiceMaster.");
+  try { data = JSON.parse(await json!.text()); } catch { throw new Error("הקובץ אינו גיבוי תקין של מאסטר קול."); }
+  if (data?.format !== "voicemaster-project" || !Array.isArray(data.project?.clips) || !Array.isArray(data.project?.tracks) || !Array.isArray(data.sources)) throw new Error("הקובץ אינו גיבוי תקין של מאסטר קול.");
   const sources: Source[] = [];
   for (const { file: name, type, ...meta } of data.sources) {
     const part = files.get(name);

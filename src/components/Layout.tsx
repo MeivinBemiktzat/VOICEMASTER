@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { AudioLines, Bell, BookOpen, Bot, Captions, CloudOff, Home, Info, Library, Loader2, LogIn, LogOut, Mail, Menu as MenuIcon, Mic, Moon, Music, Phone, Podcast, Settings, ShieldCheck, Sun, type LucideIcon } from "lucide-react";
+import { Bot, CloudOff, Home, Loader2, LogIn, LogOut, Menu as MenuIcon, Moon, Settings, ShieldCheck, Sun } from "lucide-react";
 import { useDarkMode } from "../hooks/useDarkMode";
 import { useAuth } from "../lib/AuthContext";
 import { useAppStore } from "../lib/AppStore";
@@ -12,28 +12,12 @@ import { useGoogleResult } from "./Google";
 import GuideOverlay from "./GuideOverlay";
 import { NoticeBell, NoticeWatcher } from "./Notices";
 import { Menu } from "./ui";
+import { Brand } from "./Brand";
 import { useA11y } from "../lib/a11y";
+import { applyMeta, metaOf } from "../lib/seo";
+import { EXTRA, MORE, WORK, type Item } from "./nav";
+import { SiteFooter } from "./Public";
 import { trackCrash, trackPage } from "../lib/usage";
-
-interface Item { to: string; label: string; icon: LucideIcon }
-const WORK: Item[] = [
-  { to: "/narration", label: "קריינות", icon: Mic },
-  { to: "/podcast", label: "פודקאסט", icon: Podcast },
-  { to: "/music", label: "מוזיקה", icon: Music },
-  { to: "/editor", label: "אולפן", icon: AudioLines },
-  { to: "/history", label: "ספרייה", icon: Library },
-];
-/** בנייד הכלים האלה בתפריט, כדי שהסרגל התחתון יישאר נוח ללחיצה. */
-const EXTRA: Item[] = [
-  { to: "/tools", label: "תמלול וכלים", icon: Captions },
-  { to: "/phone", label: "מערכת טלפונית", icon: Phone },
-];
-const MORE: Item[] = [
-  { to: "/guide/keys", label: "מדריך מפתחות", icon: BookOpen },
-  { to: "/updates", label: "עדכונים", icon: Bell },
-  { to: "/about", label: "אודות", icon: Info },
-  { to: "/contact", label: "יצירת קשר", icon: Mail },
-];
 
 /** פס שעוקב אחרי הסמן ומדגיש שורה אחת. */
 function ReadingRuler() {
@@ -50,7 +34,9 @@ export default function Layout() {
   const showToast = useToast(), navigate = useNavigate(), { pathname } = useLocation();
   // האולפן והשיחה ממלאים את כל גובה המסך.
   const studio = pathname === "/editor", chat = pathname === "/agent", full = studio || chat;
+  const open = metaOf(pathname).index;
   useGoogleResult();
+  useEffect(() => applyMeta(pathname), [pathname]);
 
   useEffect(() => { if (ownerId) void openStudio(ownerId); }, [ownerId]);
   useEffect(() => { if (!full) window.scrollTo(0, 0); }, [pathname, full]);
@@ -90,9 +76,9 @@ export default function Layout() {
       <a href="#content" className="skip-link btn btn-primary">דילוג לתוכן</a>
       <div className="backdrop" data-view={studio ? "studio" : pathname === "/" ? "home" : "work"} aria-hidden="true" />
       <aside className={`sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-e border-line bg-surface/90 p-3 lg:flex ${studio ? "w-[68px]" : "w-60"}`}>
-        <Link to="/" className={`mb-4 flex items-center gap-2 px-1 py-1 ${studio ? "justify-center" : ""}`} aria-label="VoiceMaster, דף הבית">
+        <Link to="/" className={`mb-4 flex items-center gap-2 px-1 py-1 ${studio ? "justify-center" : ""}`} aria-label="מאסטר קול, דף הבית">
           <img src="/voicemaster-logo.png" alt="" className="h-9 w-11 object-contain" />
-          {!studio && <span className="font-display text-xl text-ink" dir="ltr">VoiceMaster</span>}
+          {!studio && <Brand />}
         </Link>
         <NavLink to="/agent" data-guide="nav.agent" title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי"
           className={`mb-4 flex items-center gap-3 rounded-lg bg-brand px-3 py-2.5 text-sm font-bold text-onbrand hover:bg-brand/90 ${studio ? "justify-center" : ""}`}>
@@ -112,7 +98,7 @@ export default function Layout() {
 
       <div className={`flex min-w-0 flex-1 flex-col ${full ? "h-dvh" : ""}`}>
         <header className="sticky top-0 z-40 flex items-center gap-1 border-b border-line bg-surface px-3 py-2 lg:hidden">
-          <Link to="/" className="flex min-w-0 flex-1 items-center gap-2"><img src="/voicemaster-logo.png" alt="" className="h-8 w-10 object-contain" /><span className="truncate font-display text-lg text-ink" dir="ltr">VoiceMaster</span></Link>
+          <Link to="/" className="flex min-w-0 flex-1 items-center gap-2"><img src="/voicemaster-logo.png" alt="" className="h-8 w-10 object-contain" /><span className="truncate font-display text-lg text-ink">מאסטר קול</span></Link>
           <Link to="/agent" className="btn btn-primary !min-h-9 !px-3" data-guide="nav.agent"><Bot size={17} />הסוכן</Link>
           <NoticeBell compact align="end" />
           <Menu align="end" className="scroll-thin max-h-[80vh] overflow-y-auto" button={(p) => <button {...p} data-guide="nav.account" className="btn-icon" aria-label="תפריט"><MenuIcon size={20} /></button>}>
@@ -128,9 +114,10 @@ export default function Layout() {
             <span>שרת החשבונות אינו זמין כרגע. אפשר ליצור ולערוך כרגיל, והכול נשמר בדפדפן הזה.</span>
           </div>
         )}
-        <main id="content" tabIndex={-1} className={full ? "flex min-h-0 flex-1 flex-col pb-[60px] lg:pb-0" : "page mx-auto outline-none w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:pb-12 lg:pt-9"}>
+        <main id="content" tabIndex={-1} className={full ? "flex min-h-0 flex-1 flex-col pb-[60px] lg:pb-0" : "page mx-auto outline-none w-full max-w-6xl flex-1 px-4 pt-6 sm:px-6 lg:pb-12 lg:pt-9 " + (open ? "pb-12" : "pb-24")}>
           <Suspense fallback={<div className="flex flex-1 items-center justify-center py-24"><Loader2 className="animate-spin text-brand" /></div>}><Outlet /></Suspense>
         </main>
+        {open && <SiteFooter />}
       </div>
 
       <AgentBridge />

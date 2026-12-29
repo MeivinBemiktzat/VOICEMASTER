@@ -356,11 +356,12 @@ export const roleOf = (kind: ClipKind): TrackRole =>
 const overlaps = (project: Project, trackId: string, start: number, end: number) =>
   project.clips.some((c) => c.trackId === trackId && c.start < end - 0.01 && clipEnd(c) > start + 0.01);
 
-export interface PlaceOptions { trackId?: string; start?: number; label?: string; /** דילוג על תחילת המקור */ offset?: number }
+export interface PlaceOptions { trackId?: string; start?: number; label?: string; /** דילוג על תחילת המקור */ offset?: number; /** ערוץ חדש בשם הזה, גם כשיש ערוץ מתאים */ newTrack?: string }
 /** מציב מקור על הציר. בלי ערוץ מפורש נבחר ערוץ מתאים, ובלי זמן: אחרי הקליפ האחרון בערוץ. */
 export function placeSource(source: Source, options: PlaceOptions = {}): Clip {
   let project = state.project, trackId = options.trackId && project.tracks.some((t) => t.id === options.trackId) ? options.trackId : undefined;
   const role = roleOf(source.kind);
+  if (options.newTrack) { const track = edits.makeTrack(role, project, options.newTrack.slice(0, 60)); project = { ...project, tracks: [...project.tracks, track] }; trackId = track.id; }
   if (!trackId) {
     const fits = project.tracks.filter((t) => t.role === role);
     const free = options.start === undefined ? fits[0] : fits.find((t) => !overlaps(project, t.id, options.start!, options.start! + source.duration));

@@ -1,13 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "trailingSlash": false,
   "rewrites": [
-    {
-      "source": "/api/google/callback",
-      "destination": "/api/google?action=callback"
-    },
-    {
-      "source": "/((?!api(?:/|$)).*)",
-      "destination": "/index.html"
-    }
+    { "source": "/api/google/callback", "destination": "/api/google?action=callback" },
+    { "source": "/(agent|narration|podcast|music|editor|history|settings|tools|phone|login|register|admin|updates|contact)", "destination": "/app.html" },
+    { "source": "/settings/:category", "destination": "/app.html" }
   ]
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, TableProperties } from "lucide-react";
 import { formatTime } from "./ui";
+import { PUBLIC } from "../lib/seo";
 
 interface Row { key: string; n: number; errors: number; cost: number; seconds: number; chars: number; tokensIn: number; tokensOut: number; cached: number; p50: number | null; p95: number | null }
 interface DayRow { day: string; n: number; errors: number; cost: number; seconds: number; chars: number; users: number; narration: number; podcast: number; agent: number }
@@ -9,7 +10,7 @@ type Person = { userId: string; username: string; createdAt: string };
 
 const KIND: Record<string, string> = { narration: "קריינות", podcast: "פודקאסט", text: "כתיבת טקסט", agent: "סוכן", transcribe: "תמלול", music: "מוזיקה", sound: "אפקטים", voice: "עיבוד קול", check: "בדיקת מפתח", page: "צפייה בעמוד", export: "ייצוא", phone: "מערכת טלפונית", app: "תקלת אתר" };
 const PROVIDER: Record<string, string> = { gemini: "Gemini", elevenlabs: "ElevenLabs", groq: "Groq", device: "במכשיר" };
-const PAGE: Record<string, string> = { "/": "דף הבית", "/agent": "הסוכן", "/editor": "אולפן", "/narration": "קריינות", "/podcast": "פודקאסט", "/music": "מוזיקה", "/tools": "תמלול וכלים", "/phone": "מערכת טלפונית", "/history": "ספרייה", "/updates": "עדכונים", "/contact": "יצירת קשר", "/about": "אודות", "/admin": "ניהול", "/login": "התחברות", "/register": "הרשמה", "/guide/keys": "מדריך מפתחות" };
+const PAGE: Record<string, string> = { "/": "דף הבית", "/agent": "הסוכן", "/editor": "אולפן", "/narration": "קריינות", "/podcast": "פודקאסט", "/music": "מוזיקה", "/tools": "תמלול וכלים", "/phone": "מערכת טלפונית", "/history": "ספרייה", "/updates": "עדכונים", "/contact": "יצירת קשר", "/about": "אודות", "/admin": "ניהול", "/login": "התחברות", "/register": "הרשמה", "/guide/keys": "מדריך מפתחות", ...Object.fromEntries(Object.entries(PUBLIC).filter(([p]) => p.startsWith("/services")).map(([p, m]) => [p, m.name])) };
 const ERROR: Record<string, string> = { quota: "נגמרה המכסה", auth: "מפתח לא תקין", nokey: "חסר מפתח", network: "בעיית רשת", server: "הספק אינו זמין", request: "בקשה נדחתה", output: "תוצאה לא תקינה", aborted: "בוטל", crash: "תקלה בעמוד" };
 const num = (v: number) => Math.round(v).toLocaleString("he-IL"), usd = (v: number) => `$${v.toFixed(v && v < 1 ? 3 : 2)}`, long = (s: number) => (s >= 3600 ? `${(s / 3600).toFixed(1)} שע׳` : formatTime(s)), wait = (ms: number | null) => (ms === null ? "אין נתונים" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} שנ׳`), pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "0%");
 const dayName = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("he-IL", { day: "numeric", month: "numeric" });

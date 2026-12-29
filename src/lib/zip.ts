@@ -29,7 +29,7 @@ export async function readZip(blob: Blob): Promise<Map<string, Blob>> {
   const bytes = new Uint8Array(await blob.arrayBuffer()), view = new DataView(bytes.buffer), files = new Map<string, Blob>();
   let end = bytes.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
-  if (end < 0) throw new Error("הקובץ אינו גיבוי תקין של VoiceMaster.");
+  if (end < 0) throw new Error("הקובץ אינו גיבוי תקין של מאסטר קול.");
   let at = view.getUint32(end + 16, true);
   for (let i = 0; i < view.getUint16(end + 10, true); i++) {
     if (view.getUint32(at, true) !== 0x02014b50) break;
