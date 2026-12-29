@@ -6,7 +6,7 @@ let counter = 0;
 const visible = (el: Element) => { const r = el.getBoundingClientRect(), style = getComputedStyle(el); return r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none"; };
 const clean = (text: string | null | undefined, max = 90) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 /** שדות של סיסמה ומפתחות: הסוכן לא קורא אותם, לא ממלא אותם ולא לוחץ לידם. */
-const isSecret = (el: Element) => (el instanceof HTMLInputElement && (el.type === "password" || /password|one-time-code/.test(el.autocomplete))) || !!el.closest('[data-guide="settings.keys"]');
+const isSecret = (el: Element) => (el instanceof HTMLInputElement && (el.type === "password" || /password|one-time-code/.test(el.autocomplete))) || !!el.closest("[data-secret]");
 function nameOf(el: HTMLElement): string {
   const labels = (el as HTMLInputElement).labels;
   return clean(el.getAttribute("aria-label") || (labels?.length ? labels[0].textContent : "") || (el.matches("input, textarea, select") ? el.getAttribute("placeholder") : el.textContent) || el.title || el.closest("label")?.textContent);

@@ -4,6 +4,8 @@ export interface VoiceOption {
   description: string;
   gender?: "male" | "female" | "neutral";
   pitch?: string;
+  /** דוגמה מוכנה של הספק, בלי עלות */
+  previewUrl?: string;
 }
 
 export interface VoiceCatalog {
@@ -17,7 +19,7 @@ export interface StyleOption {
   instruction?: string;
 }
 
-export type TrackKind = "narration" | "podcast" | "music" | "mix";
+export type TrackKind = "narration" | "podcast" | "music" | "mix" | "audio";
 
 export interface Track {
   id: string;
@@ -30,11 +32,16 @@ export interface Track {
   kind: TrackKind;
   duration?: number;
   sourceText?: string;
+  /** המודל שבו הופק */
+  model?: string;
 }
 
 export interface ApiCallOptions {
   currentApiKey: string;
   savedApiKeys: string[];
+  /** מפתחות של ספקים נוספים, כשהוגדרו */
+  elevenKey?: string;
+  groqKey?: string;
 }
 
 export interface SpeakerConfig {

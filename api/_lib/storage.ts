@@ -113,9 +113,13 @@ export async function objectExists(objectKey:string){try{await send(Bucket=>new 
 export async function signedUpload(objectKey:string,contentType:string){const{s3,target}=await getConnection();return getSignedUrl(s3,new PutObjectCommand({Bucket:target.bucket,Key:objectKey,ContentType:contentType}),{expiresIn:900});}
 export async function signedDownload(objectKey:string){const{s3,target}=await getConnection();return getSignedUrl(s3,new GetObjectCommand({Bucket:target.bucket,Key:objectKey}),{expiresIn:3600});}
 export async function removeObject(objectKey:string){await send(Bucket=>new DeleteObjectCommand({Bucket,Key:objectKey}));}
-export async function listKeys(prefix:string){const result=await send(Bucket=>new ListObjectsV2Command({Bucket,Prefix:prefix}));return(result.Contents||[]).map((i:any)=>i.Key).filter(Boolean) as string[];}
+export async function listKeys(prefix:string,max=20_000){
+  const keys:string[]=[];let token:string|undefined;
+  do{const result:any=await send(Bucket=>new ListObjectsV2Command({Bucket,Prefix:prefix,...(token?{ContinuationToken:token}:{})}));for(const i of result.Contents||[])if(i.Key)keys.push(i.Key);token=result.IsTruncated?result.NextContinuationToken:undefined;}while(token&&keys.length<max);
+  return keys;
+}
 export async function ensureProfile(userId:string){if(await objectExists(profileKey(userId)))return false;await putJson(profileKey(userId),{userId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),role:"user"});return true;}
-const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jerusalem"}).format(new Date());
+export const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jerusalem"}).format(new Date());
 export async function updateStats(delta:Record<string,number>){
   const current=(await getJson<Record<string,any>>(statsKey))||{users:0,voiceoversCreated:0,voiceoversToday:0,totalCharacters:0};
   for(const[n,a]of Object.entries(delta))current[n]=Number(current[n]||0)+a;

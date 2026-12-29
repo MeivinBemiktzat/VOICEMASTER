@@ -1,10 +1,13 @@
 import type { ApiCallOptions, SpeakerConfig, VoiceOption } from "./types";
 import { ApiCallError, abortedError, geminiRequest, sleep, type RequestOptions } from "./geminiClient";
 import { analyzeSpeech, base64ToBytes, decodeSpeechBytes, encodeWav, joinSpeech, trimSilence, withoutRepeats, type PcmAudio } from "./audio/wav";
-import { endingMatches, expectedDuration, halve, parseDialogue, spokenLength, spokenTwice, splitForSpeech, type DialogueTurn } from "./audio/speechText";
+import { endingMatches, parseDialogue, spokenLength, spokenTwice } from "./audio/speechText";
 import { voiceCatalog } from "./catalogs";
+import { directedUnits, judgeSpeech, produceAll, splitUnit, unitText, type Piece, type SpeechOptions, type SpeechResult, type SpeechUnit } from "./speechPipeline";
+import { measured, speechCost, tokenCost } from "./usage";
 
 export { ApiCallError, getHebrewApiError } from "./geminiClient";
+export { judgeSpeech, type SpeechOptions, type SpeechProgress, type SpeechResult } from "./speechPipeline";
 
 export const MODEL_TEXT = "gemini-3.5-flash-lite";
 export const MODEL_AUDIO = "gemini-3.8-flash-tts";
@@ -31,7 +34,10 @@ const generatePath = (model: string) => `models/${encodeURIComponent(model)}:gen
 
 /** שולח בקשת generateContent למודל השפה שנבחר בהגדרות. משמש גם את הסוכן. */
 export function generateContent(payload: unknown, opts: RequestOptions, model = getSelectedTextModel()): Promise<any> {
-  return geminiRequest(generatePath(model), { body: payload, scope: model, timeoutMs: 120_000 }, opts);
+  return measured({ kind: opts.kind ?? "text", provider: "gemini", model }, () => geminiRequest(generatePath(model), { body: payload, scope: model, timeoutMs: 120_000 }, opts), (data) => {
+    const u = data?.usageMetadata, tokensIn = Number(u?.promptTokenCount) || 0, tokensOut = (Number(u?.candidatesTokenCount) || 0) + (Number(u?.thoughtsTokenCount) || 0);
+    return { tokensIn, tokensOut, cost: tokenCost(model, tokensIn, tokensOut) };
+  });
 }
 
 export function responseText(data: any): string {
@@ -60,32 +66,6 @@ export async function geminiJsonCall<T>(prompt: string, opts: RequestOptions): P
 }
 
 // ───────────── קריינות ─────────────
-
-export interface SpeechProgress { done: number; total: number; message: string }
-export interface SpeechOptions extends RequestOptions { onProgress?: (progress: SpeechProgress) => void }
-export interface SpeechResult { blob: Blob; duration: number; model: string; notice?: string }
-
-type Verdict = { level: "ok" | "soft" | "hard"; reason: string };
-
-/** בודק שהאודיו אכן מכיל את כל הטקסט: לא ריק, לא שקט, לא קטוע ולא תקוע בלולאה. */
-export function judgeSpeech(audio: PcmAudio, text: string): Verdict {
-  const stats = analyzeSpeech(audio);
-  const { min, max } = expectedDuration(text);
-  if (!audio.samples.length || stats.duration < 0.08) return { level: "hard", reason: "empty" };
-  if (stats.peak < 0.012 || stats.voiced < Math.min(0.12, min)) return { level: "hard", reason: "silent" };
-  const content = stats.duration - stats.leadingSilence - stats.trailingSilence;
-  if (content < min) return { level: "hard", reason: "truncated" };
-  if (content > max) return { level: "hard", reason: "overlong" };
-  if (stats.voiced < min * 0.6) return { level: "hard", reason: "mostly-silent" };
-  // קצב גבוה מהרגיל: ייתכן שחסר סוף. נבדק בהמשך מול תמלול.
-  const letters = spokenLength(text);
-  if (letters >= 20 && letters / content > 14.5) return { level: "soft", reason: "fast" };
-  // איטי פי שניים מהרגיל: ייתכן שהמודל הקריא את הטקסט פעמיים. נבדק מול תמלול.
-  if (letters >= 24 && stats.voiced > 1.7 * (letters / 13)) return { level: "soft", reason: "repeated" };
-  if (stats.abruptEnd) return { level: "soft", reason: "abrupt-end" };
-  if (stats.longestGap > 4) return { level: "soft", reason: "long-gap" };
-  return { level: "ok", reason: "ok" };
-}
 
 const outputError = (reason: string) => new ApiCallError(`Bad TTS output: ${reason}`,
   "Google החזירה אודיו חסר או שקט גם אחרי כמה ניסיונות. נסו שוב, או בחרו קול או מודל אחר.", undefined, "output");
@@ -117,15 +97,8 @@ const naturalness = (audio: PcmAudio, text: string) =>
  * מפיק קטע אחד ומחזיר רק אודיו שעבר בדיקה. ניסיון שנכשל חוזר,
  * וקטע שנכשל פעמיים מתחלק לשניים, כי כך המודל משלים אותו.
  */
-async function produceVerified<T>(
-  unit: T,
-  textOf: (unit: T) => string,
-  split: (unit: T) => [T, T] | null,
-  request: (unit: T, attempt: number) => Promise<PcmAudio[]>,
-  opts: SpeechOptions,
-  depth = 0
-): Promise<Array<{ audio: PcmAudio; gapAfter: number }>> {
-  const text = textOf(unit);
+async function produceVerified(unit: SpeechUnit, request: (unit: SpeechUnit, attempt: number) => Promise<PcmAudio[]>, opts: SpeechOptions, depth = 0): Promise<Piece[]> {
+  const text = unitText(unit);
   let doubled: PcmAudio | null = null;
   let fallback: PcmAudio | null = null;
   let reason = "empty";
@@ -167,10 +140,10 @@ async function produceVerified<T>(
     }
     console.warn("[VoiceMaster][TTS] retry", JSON.stringify({ reason, attempt, letters: spokenLength(text) }));
     if (attempt >= 1 && depth < 4) {
-      const halves = split(unit);
+      const halves = splitUnit(unit);
       if (halves) {
         const parts = [];
-        for (const half of halves) parts.push(await produceVerified(half, textOf, split, request, opts, depth + 1));
+        for (const half of halves) parts.push(await produceVerified(half, request, opts, depth + 1));
         parts[0][parts[0].length - 1].gapAfter = 0.14;
         return parts.flat();
       }
@@ -196,6 +169,7 @@ async function interaction(model: string, payload: Record<string, unknown>, opts
   if (pending() || ["failed", "cancelled"].includes(status)) {
     throw new ApiCallError(data?.error?.message || `Interaction ${status}`, "Google לא השלימה את יצירת האודיו.", undefined, "output");
   }
+  opts.onTokens?.(Number(data?.usage?.total_input_tokens) || 0, Number(data?.usage?.total_output_tokens) || 0);
   return data;
 }
 
@@ -252,15 +226,20 @@ function voiceForModel(voice: string, model: string): string {
 }
 
 /** מריץ את ההפקה במודל שנבחר, ורק אם הוא חסום עובר למודל קריינות אחר ומדווח על כך. */
-async function withModelFallback(run: (model: string) => Promise<PcmAudio>, opts: SpeechOptions): Promise<SpeechResult> {
+async function withModelFallback(kind: "narration" | "podcast", text: string, run: (model: string, opts: SpeechOptions) => Promise<{ audio: PcmAudio; reused: number; units: number }>, options: SpeechOptions): Promise<SpeechResult> {
   const selected = getSelectedTtsModel();
   let firstError: unknown;
   for (const model of [selected, ...TTS_FALLBACKS.filter((m) => m !== selected)]) {
+    let tokensIn = 0, tokensOut = 0;
+    const opts = waitReporter({ ...options, onTokens: (i, o) => { tokensIn += i; tokensOut += o; } });
     try {
-      const audio = await run(model);
+      const { audio, reused, units } = await measured({ kind: options.kind ?? kind, provider: "gemini", model }, () => run(model, opts), (r) => {
+        const seconds = r.audio.samples.length / r.audio.sampleRate, share = r.units ? 1 - r.reused / r.units : 1, chars = spokenLength(text);
+        return { chars, seconds: Math.round(seconds * 10) / 10, tokensIn, tokensOut, cached: r.reused === r.units, cost: tokensOut ? tokenCost(model, tokensIn, tokensOut) : speechCost(model, chars * share, seconds * share) };
+      });
       const duration = audio.samples.length / audio.sampleRate;
       return {
-        blob: encodeWav(audio), duration, model,
+        blob: encodeWav(audio), duration, model, reused, units,
         notice: model === selected ? undefined : `המודל ${selected} אינו זמין כרגע, ולכן הקריינות הופקה באמצעות ${model}.`,
       };
     } catch (error) {
@@ -271,94 +250,82 @@ async function withModelFallback(run: (model: string) => Promise<PcmAudio>, opts
   throw firstError;
 }
 
-async function produceAll<T>(units: Array<{ unit: T; gapAfter: number }>, produce: (unit: T) => Promise<Array<{ audio: PcmAudio; gapAfter: number }>>, opts: SpeechOptions): Promise<PcmAudio> {
-  const results: Array<Array<{ audio: PcmAudio; gapAfter: number }>> = new Array(units.length);
-  let next = 0, done = 0, failed = false;
-  const report = () => opts.onProgress?.({ done, total: units.length, message: units.length > 1 ? `הושלמו ${done} מתוך ${units.length} קטעים` : "מפיק ובודק את האודיו" });
-  report();
-  const worker = async () => {
-    while (next < units.length && !failed) {
-      const index = next++;
-      try {
-        const parts = await produce(units[index].unit);
-        parts[parts.length - 1].gapAfter = units[index].gapAfter;
-        results[index] = parts;
-        done++; report();
-      } catch (error) { failed = true; throw error; }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(2, units.length) }, worker));
-  return joinSpeech(results.flat());
-}
-
 const waitReporter = (opts: SpeechOptions): SpeechOptions => ({
   ...opts,
   onWait: (seconds) => opts.onProgress?.({ done: 0, total: 0, message: `ממתין לחידוש המכסה של Google (${seconds} שנ׳)` }),
 });
 
+/** כמה אותיות נשלחות בבקשה אחת */
+export const geminiChunk = (model: string) => (isModernTts(model) ? 900 : 500);
+const annotate = (unit: SpeechUnit, style: string) => unit.map((part) => ({
+  type: "text", text: part.text,
+  // לפי התיעוד: הטקסט מוקרא מילה במילה, והסגנון נשלח בנפרד לכל קטע.
+  annotations: [{ type: "speech_metadata", ...(part.speaker ? { speaker: part.speaker } : {}), ...(part.style || style ? { style: part.style || style } : {}) }],
+}));
+/** המודלים הוותיקים מכירים הנחיות רק בתוך הטקסט, בסוגריים מרובעים ובאנגלית. */
+const inlineDirections = (unit: SpeechUnit) => unit.map((p) => `${p.eleven ? `[${p.eleven}] ` : ""}${p.text}`).join(" ");
+const SILENT = "Words in square brackets are silent performance directions for the text that follows them: act them, never read them aloud.";
+const legacyHint = (text: string) => (/\[/.test(text) ? ` ${SILENT}` : "");
+
+/** אם המודל דוחה כמה סגנונות בבקשה אחת, כל קטע נשלח לבדו. */
+async function modernRequest(model: string, unit: SpeechUnit, style: string, speech: unknown, opts: SpeechOptions): Promise<PcmAudio[]> {
+  const send = async (parts: SpeechUnit) => speechCandidates(await interaction(model, {
+    input: [{ type: "user_input", content: annotate(parts, style) }], response_format: { type: "audio" }, generation_config: { speech_config: speech },
+  }, opts));
+  try { return await send(unit); }
+  catch (error) {
+    if (!(error instanceof ApiCallError) || error.status !== 400 || error.kind !== "request" || unit.length < 2) throw error;
+    const parts: Piece[] = [];
+    for (const part of unit) parts.push({ audio: trimSilence((await send([part]))[0]), gapAfter: 0.14 });
+    return [joinSpeech(parts)];
+  }
+}
+
 /** קריינות בקול אחד */
 export async function geminiAudioCall(text: string, styleInstruction: string, voiceName: string, options: SpeechOptions): Promise<SpeechResult> {
-  const opts = waitReporter(options);
   if (!spokenLength(text)) throw new ApiCallError("Empty text", "אין טקסט להקראה.");
-  return withModelFallback((model) => {
+  return withModelFallback("narration", text, async (model, opts) => {
     const modern = isModernTts(model), voice = voiceForModel(voiceName, model);
-    const request = async (chunk: string, attempt: number) => modern
-      ? speechCandidates(await interaction(model, {
-          input: [{
-            type: "user_input",
-            // לפי התיעוד: הטקסט מוקרא מילה במילה, והסגנון נשלח בנפרד.
-            content: [{ type: "text", text: chunk, annotations: [{ type: "speech_metadata", ...(styleInstruction ? { style: styleInstruction } : {}) }] }],
-          }],
-          response_format: { type: "audio" },
-          generation_config: { speech_config: [{ voice }] },
-        }, opts))
+    const request = (unit: SpeechUnit, attempt: number) => modern
+      ? modernRequest(model, unit, styleInstruction, [{ voice }], opts)
       : legacyRequest(model,
-          `${attempt % 2 ? "Say" : "Read aloud"} the following transcript in Hebrew, word for word, without adding anything. Style: ${styleInstruction || "natural"}.\n\nTranscript:\n${chunk}`,
+          `${attempt % 2 ? "Say" : "Read aloud"} the following transcript in Hebrew, word for word, without adding anything.${legacyHint(inlineDirections(unit))} Style: ${styleInstruction || "natural"}.\n\nTranscript:\n${inlineDirections(unit)}`,
           { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }, opts);
-    const chunks = splitForSpeech(text, modern ? 900 : 500);
-    return produceAll(chunks.map((c) => ({ unit: c.text, gapAfter: c.gapAfter })),
-      (chunk) => produceVerified(chunk, (c) => c, halve, request, opts), opts);
-  }, opts);
+    const units = directedUnits(text, geminiChunk(model), modern ? "gemini" : "eleven");
+    return { ...(await produceAll(units, (unit) => produceVerified(unit, request, opts), { provider: "gemini", model, voice: [voice, styleInstruction] }, opts)), units: units.length };
+  }, options);
+}
+
+/** מחלק תסריט לקבוצות של תורות דיבור. הנחיה בתסריט חלה עד סוף התור של אותו דובר. */
+export function dialogueUnits(script: string, names: [string, string], limit: number, bursts: "gemini" | "eleven" | "none"): Array<{ unit: SpeechUnit; gapAfter: number }> {
+  const parts = parseDialogue(script, names).flatMap((turn) => directedUnits(turn.text, limit, bursts, true).flatMap(({ unit }) => unit.map((p) => ({ ...p, speaker: turn.speaker }))));
+  if (!parts.length) throw new ApiCallError("Empty script", "אין תסריט להקראה.");
+  const groups: SpeechUnit[] = [];
+  let size = 0;
+  for (const part of parts) {
+    const count = spokenLength(part.text);
+    if (!groups.length || size + count > limit) { groups.push([]); size = 0; }
+    groups[groups.length - 1].push(part);
+    size += count;
+  }
+  return groups.map((unit) => ({ unit, gapAfter: 0.25 }));
 }
 
 /** פודקאסט: שני דוברים, לכל אחד קול משלו */
 export async function geminiPodcastAudioCall(script: string, styleInstruction: string, speakers: [SpeakerConfig, SpeakerConfig], options: SpeechOptions): Promise<SpeechResult> {
-  const opts = waitReporter(options);
   if (speakers[0].name === speakers[1].name) throw new ApiCallError("Duplicate speakers", "יש לתת שם שונה לכל דובר.");
-  return withModelFallback((model) => {
-    const modern = isModernTts(model), limit = modern ? 900 : 500;
-    const voices = speakers.map((s) => ({ name: s.name, voice: voiceForModel(s.voice, model) }));
-    const turns = parseDialogue(script, [speakers[0].name, speakers[1].name])
-      .flatMap((turn) => splitForSpeech(turn.text, limit).map((c) => ({ speaker: turn.speaker, text: c.text })));
-    if (!turns.length) throw new ApiCallError("Empty script", "אין תסריט להקראה.");
-    const groups: DialogueTurn[][] = [];
-    let size = 0;
-    for (const turn of turns) {
-      const letters = spokenLength(turn.text);
-      if (!groups.length || size + letters > limit) { groups.push([]); size = 0; }
-      groups[groups.length - 1].push(turn);
-      size += letters;
-    }
-    const request = async (group: DialogueTurn[]) => modern
-      ? speechCandidates(await interaction(model, {
-          input: [{
-            type: "user_input",
-            content: group.map((turn) => ({ type: "text", text: turn.text, annotations: [{ type: "speech_metadata", speaker: turn.speaker, ...(styleInstruction ? { style: styleInstruction } : {}) }] })),
-          }],
-          response_format: { type: "audio" },
-          generation_config: { speech_config: { speakers: voices.map((v) => ({ speaker: v.name, voice: v.voice })) } },
-        }, opts))
-      : legacyRequest(model,
-          `Read aloud the following Hebrew conversation, word for word, without adding anything. Style: ${styleInstruction || "natural"}.\n\n${group.map((t) => `${t.speaker}: ${t.text}`).join("\n")}`,
-          { multiSpeakerVoiceConfig: { speakerVoiceConfigs: voices.map((v) => ({ speaker: v.name, voiceConfig: { prebuiltVoiceConfig: { voiceName: v.voice } } })) } }, opts);
-    const split = (group: DialogueTurn[]): [DialogueTurn[], DialogueTurn[]] | null => {
-      if (group.length > 1) { const mid = group.length >> 1; return [group.slice(0, mid), group.slice(mid)]; }
-      const parts = halve(group[0].text);
-      return parts && [[{ ...group[0], text: parts[0] }], [{ ...group[0], text: parts[1] }]];
+  return withModelFallback("podcast", script, async (model, opts) => {
+    const modern = isModernTts(model), voices = speakers.map((s) => ({ name: s.name, voice: voiceForModel(s.voice, model) }));
+    const units = dialogueUnits(script, [speakers[0].name, speakers[1].name], geminiChunk(model), modern ? "gemini" : "eleven");
+    const request = async (group: SpeechUnit) => {
+      if (modern) return modernRequest(model, group, styleInstruction, { speakers: voices.map((v) => ({ speaker: v.name, voice: v.voice })) }, opts);
+      const lines = group.map((part) => `${part.speaker}: ${inlineDirections([part])}`).join("\n");
+      return legacyRequest(model,
+        `Read aloud the following Hebrew conversation, word for word, without adding anything.${legacyHint(lines)} Style: ${styleInstruction || "natural"}.\n\n${lines}`,
+        { multiSpeakerVoiceConfig: { speakerVoiceConfigs: voices.map((v) => ({ speaker: v.name, voiceConfig: { prebuiltVoiceConfig: { voiceName: v.voice } } })) } }, opts);
     };
-    return produceAll(groups.map((unit) => ({ unit, gapAfter: 0.25 })),
-      (group) => produceVerified(group, (g) => g.map((t) => t.text).join(" "), split, request, opts), opts);
-  }, opts);
+    return { ...(await produceAll(units, (unit) => produceVerified(unit, request, opts), { provider: "gemini", model, voice: [voices, styleInstruction] }, opts)), units: units.length };
+  }, options);
 }
 
 // ───────────── מוזיקה ותמלול ─────────────
@@ -366,9 +333,10 @@ export async function geminiPodcastAudioCall(script: string, styleInstruction: s
 /** יצירת מוזיקה במודלי Lyria. דורש מפתח בתשלום. */
 export async function lyriaMusicCall(prompt: string, seconds: number, opts: RequestOptions): Promise<Blob> {
   const clip = seconds <= 32;
-  const data = await interaction(clip ? "lyria-3-clip-preview" : "lyria-4", {
+  const model = clip ? "lyria-3-clip-preview" : "lyria-4";
+  const data = await measured({ kind: "music", provider: "gemini", model }, () => interaction(model, {
     input: `Instrumental background music only, no vocals, no singing, no speech. Leave room for a narrator. ${clip ? "" : `About ${Math.round(seconds)} seconds long. `}${prompt}`,
-  }, opts, 320_000);
+  }, opts, 320_000), () => ({ seconds, cost: clip ? 0.04 : 0.1 }));
   const audio = interactionAudio(data).pop();
   if (!audio) throw new ApiCallError("No music returned", "Lyria לא החזיר מוזיקה. נסו לשנות את התיאור.", undefined, "output");
   return new Blob([audio.bytes], { type: audio.mime || "audio/mpeg" });
@@ -382,10 +350,11 @@ async function toBase64(blob: Blob): Promise<string> {
 }
 
 async function transcribeWith(model: string, wav: Blob, opts: RequestOptions): Promise<string> {
-  const result = await interaction(model, {
-    input: [{ type: "audio", data: await toBase64(wav), mime_type: "audio/wav" }],
+  const data = await toBase64(wav), seconds = Math.round(wav.size / 3200) / 10;
+  const result = await measured({ kind: opts.kind ?? "check", provider: "gemini", model }, () => interaction(model, {
+    input: [{ type: "audio", data, mime_type: "audio/wav" }],
     generation_config: { transcription_config: { language_codes: ["he-IL"] } },
-  }, opts, 120_000);
+  }, { ...opts, onTokens: undefined }, 120_000), () => ({ seconds, cost: seconds * 0.0032 / 60 }));
   return (result?.steps || []).filter((s: any) => s?.type === "model_output").flatMap((s: any) => s.content || [])
     .filter((c: any) => c?.type === "text").map((c: any) => c.text || "").join("").trim();
 }
@@ -393,14 +362,14 @@ async function transcribeWith(model: string, wav: Blob, opts: RequestOptions): P
 /** תמלול דיבור (WAV). מודל התמלול הייעודי, ואם אינו זמין: מודל השפה שנבחר. */
 export async function transcribeAudio(wav: Blob, opts: RequestOptions): Promise<string> {
   try {
-    return await transcribeWith("gemini-transcribe-1", wav, { ...opts, once: true });
+    return await transcribeWith("gemini-transcribe-1", wav, { ...opts, once: true, kind: "transcribe" });
   } catch (error) {
     if (!(error instanceof ApiCallError) || ["aborted", "nokey", "auth"].includes(error.kind)) throw error;
   }
   const fallback = await generateContent({ contents: [{ role: "user", parts: [
     { text: "תמלל את ההקלטה מילה במילה בשפה שבה נאמרה. החזר רק את התמלול. אם אין בה דיבור, החזר מחרוזת ריקה." },
     { inlineData: { mimeType: "audio/wav", data: await toBase64(wav) } },
-  ] }] }, opts);
+  ] }] }, { ...opts, kind: "transcribe" });
   return responseText(fallback).trim();
 }
 

@@ -1,8 +1,9 @@
 /** חלוקת טקסט לקריינות והערכת משך סביר, כדי לזהות אודיו קטוע. */
+import { stripDirections } from "./directions";
 
 /** מספר התווים המושמעים: אותיות וספרות, ללא ניקוד, פיסוק ותגי הגייה. */
 export function spokenLength(text: string): number {
-  const plain = text.replace(/<[^<>\n]{1,30}>/g, " ").replace(/[\u0591-\u05C7]/g, "");
+  const plain = stripDirections(text).replace(/<[^<>\n]{1,30}>/g, " ").replace(/[\u0591-\u05C7]/g, "");
   return (plain.match(/[\p{L}\p{N}]/gu) || []).length;
 }
 
@@ -105,16 +106,16 @@ export function parseDialogue(script: string, names: [string, string]): Dialogue
     const match = line.match(/^([^:：]{1,50})[:：]\s*(.*)$/);
     const found = match ? names.find((n) => clean(n) === clean(match[1])) : undefined;
     if (found) speaker = found;
-    const text = (found ? match![2] : line).trim();
-    if (!spokenLength(text)) continue;
-    const last = turns[turns.length - 1];
+    const text = (found ? match![2] : line).trim(), last = turns[turns.length - 1];
+    // שורה שיש בה רק הנחיה, כמו [צוחק], נשמרת אצל הדובר הנוכחי.
+    if (!spokenLength(text)) { if (!found && last && /[\[<]/.test(text)) last.text += ` ${text}`; continue; }
     if (!found && last) last.text += ` ${text}`;
     else turns.push({ speaker, text });
   }
   return turns;
 }
 
-const words = (text: string) => text.replace(/<[^<>\n]{1,30}>/g, " ").replace(/[\u0591-\u05C7'"׳״]/g, "").match(/[\p{L}]{2,}/gu) || [];
+const words = (text: string) => stripDirections(text).replace(/<[^<>\n]{1,30}>/g, " ").replace(/[\u0591-\u05C7'"׳״]/g, "").match(/[\p{L}]{2,}/gu) || [];
 
 function similar(a: string, b: string): boolean {
   if (a === b) return true;

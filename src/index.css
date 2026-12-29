@@ -108,3 +108,40 @@ audio { max-width: 100%; height: 38px; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* מתג */
+.toggle { appearance: none; flex-shrink: 0; width: 42px; height: 24px; border-radius: 99px; background: rgb(var(--mute) / 0.45); position: relative; cursor: pointer; transition: background 0.18s; }
+.toggle::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); transition: inset-inline-start 0.18s; }
+.toggle:checked { background: rgb(var(--brand)); }
+.toggle:checked::after { inset-inline-start: 21px; background: rgb(var(--onbrand)); }
+.toggle:disabled { cursor: not-allowed; }
+
+/* מיקום בנגן: הפס עצמו שקוף, וצורת הגל שמתחתיו מציגה את ההתקדמות. */
+.player-seek { appearance: none; background: transparent; margin: 0; }
+.player-seek::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+.player-seek::-webkit-slider-thumb { appearance: none; width: 3px; height: 36px; border-radius: 2px; background: rgb(var(--ink)); opacity: 0; transition: opacity 0.15s; }
+.player-seek::-moz-range-thumb { width: 3px; height: 36px; border: 0; border-radius: 2px; background: rgb(var(--ink)); opacity: 0; }
+.player-seek:hover::-webkit-slider-thumb, .player-seek:focus-visible::-webkit-slider-thumb { opacity: 0.8; }
+.player-seek:hover::-moz-range-thumb, .player-seek:focus-visible::-moz-range-thumb { opacity: 0.8; }
+
+/* הגדרות נגישות */
+html[data-a11y-contrast="high"] { --bg: 255 255 255; --surface: 255 255 255; --soft: 240 240 244; --line: 90 92 110; --ink: 0 0 0; --mute: 45 47 62; --backdrop: 0 !important; --brand: 30 34 160; --danger: 150 10 14; --ok: 0 84 54; }
+html.dark[data-a11y-contrast="high"] { --bg: 0 0 0; --surface: 0 0 0; --soft: 26 26 32; --line: 170 172 190; --ink: 255 255 255; --mute: 222 224 236; --brand: 176 184 255; --onbrand: 0 0 0; --danger: 255 170 168; --ok: 140 240 190; }
+html[data-a11y-contrast="high"] .glass, html[data-a11y-contrast="high"] .pane { background: rgb(var(--surface)); border-color: rgb(var(--line)); backdrop-filter: none; }
+html[data-a11y-contrast="high"] .backdrop::before { display: none; }
+html[data-a11y-colors="soft"] { filter: saturate(0.55); }
+html[data-a11y-colors="gray"] { filter: grayscale(1); }
+html[data-a11y-font="readable"] body, html[data-a11y-font="readable"] .font-display, html[data-a11y-font="readable"] :is(button, input, textarea, select) { font-family: Arial, "Noto Sans Hebrew", "Liberation Sans", sans-serif; }
+html[data-a11y-line-height="1"] main :is(p, li, dd, dt, label, textarea, summary, blockquote) { line-height: 2 !important; }
+html[data-a11y-line-height="2"] main :is(p, li, dd, dt, label, textarea, summary, blockquote) { line-height: 2.5 !important; }
+html[data-a11y-letter-spacing="1"] body { letter-spacing: 0.05em; word-spacing: 0.1em; }
+html[data-a11y-letter-spacing="2"] body { letter-spacing: 0.1em; word-spacing: 0.2em; }
+html[data-a11y-links="true"] a { text-decoration: underline; text-underline-offset: 3px; }
+html[data-a11y-headings="true"] main :is(h1, h2, h3) { border-inline-start: 4px solid rgb(var(--brand)); padding-inline-start: 0.6rem; }
+html[data-a11y-focus="true"] :is(a, button, input, textarea, select, summary, [tabindex]):focus { outline: 4px solid rgb(var(--brand)) !important; outline-offset: 3px !important; }
+html[data-a11y-targets="true"] :is(.btn, .btn-icon, .menu-item, .segmented > button, .field, nav a) { min-height: 44px !important; min-width: 44px; }
+html[data-a11y-cursor="true"], html[data-a11y-cursor="true"] * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44'%3E%3Cpath d='M6 3v33l9-8 6 13 6-3-6-12h12z' fill='%23000' stroke='%23fff' stroke-width='2.5'/%3E%3C/svg%3E") 6 3, auto !important; }
+html[data-a11y-motion="reduce"] *, html[data-a11y-motion="reduce"] ::before, html[data-a11y-motion="reduce"] ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+.reading-ruler { position: fixed; inset-inline: 0; height: 2.6rem; z-index: 90; pointer-events: none; transform: translateY(-50%); border-block: 3px solid rgb(var(--brand)); background: rgb(var(--sun, 255 200 61) / 0.12); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.28); }
+.skip-link { position: fixed; top: 0.5rem; inset-inline-start: 0.5rem; z-index: 100; transform: translateY(-200%); }
+.skip-link:focus { transform: none; }

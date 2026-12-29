@@ -19,7 +19,7 @@ export default function Music() {
       if (store.tracks.some((t) => t.kind === "music" && t.title === file.name.replace(/\.[^.]+$/, "") && t.blob.size === file.size)) { showToast(`${file.name} כבר נמצא בספרייה`); continue; }
       try {
         const { duration } = await decodeBlob(file);
-        await store.addTrack({ blob: file, duration, title: file.name.replace(/\.[^.]+$/, ""), voice: "קובץ מהמחשב", style: "", kind: "music" });
+        await store.addTrack({ blob: file, duration, title: file.name.replace(/\.[^.]+$/, ""), voice: "קובץ מהמחשב", style: "", kind: "music", quiet: true });
       } catch (error) { showToast(`${file.name}: ${errorMessage(error)}`); }
     }
   };

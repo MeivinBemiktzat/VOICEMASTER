@@ -1,5 +1,6 @@
 import { ApiCallError, type RequestOptions } from "./geminiClient";
 import { geminiJsonCall, lyriaMusicCall } from "./gemini";
+import { elevenMusic } from "./elevenlabs";
 import { encodeWavChannels } from "./audio/wav";
 import { impulse } from "./studio/effects";
 import { seeded } from "./studio/dsp";
@@ -126,13 +127,14 @@ export async function composeWithGemini(brief: string, seconds: number, opts: Re
   return fitPlan(cleanPlan(plan), seconds);
 }
 
-export type MusicEngine = "mood" | "gemini" | "lyria";
+export type MusicEngine = "mood" | "gemini" | "lyria" | "eleven";
 export interface MusicRequest { engine: MusicEngine; brief: string; mood: string; seconds: number; seed?: number }
 export interface MusicResult { blob: Blob; plan: MusicPlan | null; name: string }
 
 export async function createMusic(request: MusicRequest, opts: RequestOptions): Promise<MusicResult> {
   const seconds = clamp(request.seconds || 30, 8, MAX_MUSIC_SECONDS);
   if (request.engine === "lyria") return { blob: await lyriaMusicCall(request.brief, seconds, opts), plan: null, name: request.brief.slice(0, 40) || "מוזיקת Lyria" };
+  if (request.engine === "eleven") return { blob: await elevenMusic(request.brief, seconds, opts), plan: null, name: request.brief.slice(0, 40) || "מוזיקת ElevenLabs" };
   const mood = MOODS.find((m) => m.id === request.mood) ?? MOODS[0];
   const plan = request.engine === "gemini" ? await composeWithGemini(request.brief, seconds, opts) : composeMood(mood.id, seconds, request.seed ?? Math.floor(Math.random() * 1e6));
   return { blob: await renderMusic(plan), plan, name: request.engine === "gemini" ? request.brief.slice(0, 40) || "מוזיקת רקע" : `מוזיקה: ${mood.label}` };

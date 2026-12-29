@@ -11,7 +11,7 @@ const START = [
 ];
 
 export default function Home() {
-  const { tracks, currentApiKey } = useAppStore();
+  const { tracks, currentApiKey, elevenKey } = useAppStore();
   return (
     <div className="space-y-10">
       <section className="py-10 sm:py-16 lg:min-h-[46vh] lg:py-24">
@@ -24,7 +24,7 @@ export default function Home() {
           </div>
         </div>
       </section>
-      {!currentApiKey && <p className="glass rounded-xl px-5 py-4 leading-7 text-ink">להפקת קריינות נדרש מפתח Gemini אישי, ואפשר ליצור אותו בחינם ב-Google AI Studio. <Link to="/settings" className="font-bold text-brand underline">הוספת מפתח</Link></p>}
+      {!currentApiKey && !elevenKey && <p className="glass rounded-xl px-5 py-4 leading-7 text-ink">להפקת קריינות נדרש מפתח Gemini אישי, ואפשר ליצור אותו בחינם ב-Google AI Studio. <Link to="/guide/keys" className="font-bold text-brand underline">המדריך ליצירת מפתח</Link></p>}
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="כלי העבודה">
         {START.map(({ to, icon: Icon, title, text }) => (
           <Link key={to} to={to} className="glass rounded-xl p-5 transition-colors hover:!border-brand">

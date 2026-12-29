@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Loader2, Play, Search, Square } from "lucide-react";
 import type { VoiceOption } from "../lib/types";
 import { searchVoices } from "../lib/catalogs";
-import { geminiAudioCall, getSelectedTtsModel } from "../lib/gemini";
+import { narrate, providerOf, speechModel } from "../lib/speech";
 import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
 import { errorMessage } from "../lib/useAiAction";
@@ -32,11 +32,12 @@ export default function VoicePicker({ label, voices, loading, value, onChange }:
     const same = playing === voice.id || preparing === voice.id;
     halt();
     if (same) return;
-    const key = `${getSelectedTtsModel()}|${voice.id}`, mine = new AbortController();
+    const key = `${speechModel(providerOf(voice.id))}|${voice.id}`, mine = new AbortController();
     controller.current = mine; setPreparing(voice.id);
     try {
-      let url = samples.get(key);
-      if (!url) { url = URL.createObjectURL((await geminiAudioCall(SAMPLE, "", voice.id, { ...apiOpts, signal: mine.signal })).blob); samples.set(key, url); }
+      // דוגמה מוכנה של הספק חוסכת הפקה בתשלום.
+      let url = voice.previewUrl ?? samples.get(key);
+      if (!url) { url = URL.createObjectURL((await narrate(SAMPLE, "", voice.id, { ...apiOpts, signal: mine.signal })).blob); samples.set(key, url); }
       if (mine.signal.aborted) return;
       const player = new Audio(url);
       audio.current = player; player.onended = () => setPlaying(null);

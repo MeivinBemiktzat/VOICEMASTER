@@ -1,4 +1,5 @@
 import type { ApiCallOptions } from "./types";
+import { countRequest, learnLimit, type UsageKind } from "./usage";
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta/";
 
@@ -23,7 +24,7 @@ export function getHebrewApiError(status?: number, serverMessage = ""): string {
   if (status === 400) return "Google דחתה את הבקשה. בדקו את הטקסט, הקול והמודל שנבחרו.";
   if (status === 401 || status === 403) return "מפתח ה-API אינו תקין או שאין לו הרשאה למודל הזה. אפשר להחליף מפתח בהגדרות.";
   if (status === 404) return "המודל שנבחר אינו זמין למפתח הזה. בחרו מודל אחר בהגדרות.";
-  if (status === 429) return "הגעתם למגבלת השימוש של Google. נסו שוב מאוחר יותר או הוסיפו מפתח נוסף בהגדרות.";
+  if (status === 429) return "הגעתם למגבלת השימוש של Google. נסו שוב מאוחר יותר, הוסיפו מפתח נוסף בהגדרות או עברו לספק אחר.";
   if (status && status >= 500) return "שירות Gemini עמוס או אינו זמין כרגע. נסו שוב בעוד כמה דקות.";
   return serverMessage ? "אירעה שגיאה בתקשורת עם Gemini." : "לא ניתן להתחבר ל-Gemini. בדקו את החיבור לאינטרנט.";
 }
@@ -41,7 +42,7 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 const cooldowns = new Map<string, { until: number; error: ApiCallError }>();
 export const resetCooldowns = () => cooldowns.clear();
 
-interface Failure { error: ApiCallError; retryAfter?: number }
+interface Failure { error: ApiCallError; retryAfter?: number; /** נגמרה המכסה היומית, ואם Google ציינה: מה גובהה */ daily?: { limit?: number } }
 
 function classify(status: number, data: any): Failure {
   const message = String(data?.error?.message || `HTTP ${status}`);
@@ -55,10 +56,10 @@ function classify(status: number, data: any): Failure {
     const details: any[] = Array.isArray(data?.error?.details) ? data.error.details : [];
     const delay = parseFloat(details.find((d) => d?.retryDelay)?.retryDelay || /retry in ([\d.]+)s/i.exec(message)?.[1] || "");
     const violations = details.flatMap((d) => d?.violations || []);
-    const daily = violations.some((v: any) => /PerDay/i.test(String(v?.quotaId || "")));
+    const perDay = violations.find((v: any) => /PerDay/i.test(String(v?.quotaId || ""))), daily = !!perDay;
     const none = violations.some((v: any) => String(v?.quotaValue) === "0") || /limit:\s*0\b/.test(message);
     if (none) return { error: make("model", "המודל שנבחר אינו כלול במכסה של המפתח הזה. בחרו מודל אחר בהגדרות."), retryAfter: 3_600_000 };
-    return { error: make("quota"), retryAfter: daily ? 3_600_000 : (Number.isFinite(delay) ? delay * 1000 + 500 : 20_000) };
+    return { error: make("quota"), retryAfter: daily ? 3_600_000 : (Number.isFinite(delay) ? delay * 1000 + 500 : 20_000), ...(daily ? { daily: { limit: /Requests/i.test(String(perDay.quotaId)) ? Number(perDay.quotaValue) || undefined : undefined } } : {}) };
   }
   if (status >= 500 || status === 408) return { error: make("server") };
   return { error: make("request") };
@@ -69,6 +70,9 @@ export interface RequestOptions extends ApiCallOptions {
   onWait?: (seconds: number) => void;
   /** ניסיון יחיד, בלי המתנות. לבדיקות רשות. */
   once?: boolean;
+  /** לסטטיסטיקת השימוש */
+  kind?: UsageKind;
+  onTokens?: (input: number, output: number) => void;
 }
 
 export function availableKeys(opts: ApiCallOptions): string[] {
@@ -111,13 +115,14 @@ export async function geminiRequest(
         let data: any = null;
         try { data = text ? JSON.parse(text) : null; } catch { /* מטופל מיד בהמשך */ }
         if (response.ok) {
-          if (data) return data;
+          if (data) { if ((init.method || "POST") === "POST") countRequest(init.scope, key); return data; }
           last = new ApiCallError("Invalid JSON from Gemini", "התקבלה תשובה חלקית מ-Gemini.", response.status, "server");
           transient = true;
           continue;
         }
         const failure = classify(response.status, data);
         last = failure.error;
+        if (failure.daily) learnLimit(init.scope, key, failure.daily.limit);
         if (failure.retryAfter) { cooldowns.set(slot(key), { until: Date.now() + failure.retryAfter, error: failure.error }); continue; }
         if (failure.error.kind === "server") { transient = true; continue; }
         throw failure.error;

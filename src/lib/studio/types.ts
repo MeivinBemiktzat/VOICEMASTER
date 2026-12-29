@@ -1,6 +1,6 @@
 import type { Primitive } from "./effects";
 
-export type ClipKind = "narration" | "podcast" | "upload" | "music" | "effect" | "recording" | "mix" | "pattern";
+export type ClipKind = "narration" | "podcast" | "upload" | "music" | "effect" | "recording" | "mix" | "audio" | "pattern";
 export type TrackRole = "voice" | "music" | "effect" | "audio";
 
 /** קובץ שמע גולמי. אינו משתנה לעולם: כל עריכה היא של קליפים שמצביעים אליו. */

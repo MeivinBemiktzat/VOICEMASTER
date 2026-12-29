@@ -25,17 +25,27 @@ export function Empty({ icon: Icon, title, text, action }: { icon: LucideIcon; t
   );
 }
 
-/** מצב הפקה: מה קורה עכשיו, כמה הושלם, ואפשרות לעצור. */
-export function Working({ progress, onCancel, label = "מפיק" }: { progress?: SpeechProgress | null; onCancel: () => void; label?: string }) {
-  const percent = progress && progress.total > 1 ? Math.round((progress.done / progress.total) * 100) : null;
+const remaining = (ms: number) => { const s = Math.ceil(ms / 1000); return s <= 3 ? "עוד רגע" : s < 60 ? `נותרו כ-${s < 10 ? s : Math.ceil(s / 5) * 5} שנ׳` : `נותרו כ-${Math.ceil(s / 60)} דק׳`; };
+/**
+ * מצב הפקה: מה קורה עכשיו, כמה הושלם, ואפשרות לעצור.
+ * האחוזים מבוססים על החלק שהושלם בפועל. בין השלמה להשלמה הם מתקדמים לפי הקצב שנמדד במכשיר, ולא מגיעים ל-100 לפני הסיום.
+ */
+export function Working({ progress, onCancel, label = "מפיק" }: { progress?: Partial<SpeechProgress> | null; onCancel: () => void; label?: string }) {
+  const [, tick] = useState(0), timed = !!progress?.startedAt && !!progress.expectedMs;
+  useEffect(() => { if (!timed) return; const timer = setInterval(() => tick((n) => n + 1), 400); return () => clearInterval(timer); }, [timed]);
+  const done = progress?.fraction ?? (progress?.total && progress.total > 1 ? (progress.done ?? 0) / progress.total : null), elapsed = timed ? Date.now() - progress!.startedAt! : 0;
+  const guess = timed ? Math.min(0.95, elapsed / progress!.expectedMs!) : 0, percent = done === null && !timed ? null : Math.round(Math.min(done === 1 ? 1 : 0.97, Math.max(done ?? 0, guess)) * 100);
+  const left = timed && elapsed < progress!.expectedMs! ? remaining(progress!.expectedMs! - elapsed) : timed ? "אורך מעט יותר מהצפוי" : "";
   return (
     <div className="rounded-lg border border-line bg-soft p-3" role="status">
       <div className="flex items-center gap-3">
         <Loader2 size={18} className="shrink-0 animate-spin text-brand" />
         <span className="min-w-0 flex-1 text-sm font-medium text-ink">{progress?.message || label}</span>
+        {percent !== null && <span className="text-sm font-bold tabular-nums text-ink" data-testid="percent" aria-hidden="true">{percent}%</span>}
         <button type="button" onClick={onCancel} className="btn-icon !size-8" aria-label="עצירה" title="עצירה"><X size={16} /></button>
       </div>
-      {percent !== null && <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.max(4, percent)}%` }} /></div>}
+      {percent !== null && <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={label} className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-brand transition-all duration-300" style={{ width: `${Math.max(2, percent)}%` }} /></div>}
+      {left && <p className="mt-1.5 text-xs text-mute" aria-hidden="true">{left}</p>}
     </div>
   );
 }

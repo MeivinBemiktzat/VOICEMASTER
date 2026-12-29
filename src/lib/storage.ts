@@ -31,6 +31,8 @@ export const STORAGE_KEYS = {
   voice: "voicemaster_voice",
   style: "voicemaster_style",
   draft: "voicemaster_draft",
+  elevenKey: "voicemaster_eleven_key",
+  groqKey: "voicemaster_groq_key",
 };
 
 export function readText(key: string, fallback = ""): string {

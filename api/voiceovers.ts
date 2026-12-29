@@ -22,7 +22,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === "POST") {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
       const sourceText = typeof body.sourceText === "string" ? body.sourceText : "";
-      const chars = sourceText.length;
+      // הטקסט עצמו אינו נשלח עוד. לשוניות ישנות שעדיין שולחות אותו נספרות באותה דרך.
+      const chars = Math.min(1_000_000, Math.max(0, Math.floor(Number(body.characters ?? sourceText.length)) || 0));
       log("voiceover_authorized", { userId: user.userId, username: user.username, characters: chars });
       await updateStats({ voiceoversCreated: 1, totalCharacters: chars });
       return res.status(200).json({ ok: true, user: { userId: user.userId, username: user.username } });

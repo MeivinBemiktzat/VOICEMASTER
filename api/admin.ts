@@ -1,4 +1,5 @@
 import type { VercelRequest,VercelResponse } from "@vercel/node";
+import { report } from "./_lib/analytics.js";
 import { getJson,putJson,requireAdmin,usersKey,profileKey,effectiveRole,displayUsername,canonicalUsername, sendFailure } from "./_lib/storage.js";
 
 type UserIndex=Record<string,{userId:string}>;
@@ -9,13 +10,17 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   const admin=await requireAdmin(req);
   if(!admin)return send(res,403,{error:"אין לך גישה לממשק הניהול"});
   const users=(await getJson<UserIndex>(usersKey))||{};
+  if(req.method==="GET"&&req.query.view==="usage"){
+   const days=[7,30,90].includes(Number(req.query.days))?Number(req.query.days):30;
+   res.setHeader("Cache-Control","no-store");
+   return send(res,200,await report(days));
+  }
   if(req.method==="GET"){
    const stats=await getJson<Record<string,any>>("_system/stats.json")||{};
-   const list=[];
-   for(const [canonical,account] of Object.entries(users)){
+   const list=(await Promise.all(Object.entries(users).map(async([canonical,account])=>{
     const profile=await getJson<any>(profileKey(account.userId));
-    if(profile)list.push({userId:account.userId,username:displayUsername(profile.username||canonical),role:effectiveRole(profile),createdAt:profile.createdAt,avatarUrl:profile.avatarKey?"/api/auth?action=avatar&userId="+encodeURIComponent(account.userId):undefined});
-   }
+    return profile?{userId:account.userId,username:displayUsername(profile.username||canonical),role:effectiveRole(profile),google:!!profile.googleSub,createdAt:profile.createdAt,avatarUrl:profile.avatarKey?"/api/auth?action=avatar&userId="+encodeURIComponent(account.userId):undefined}:null;
+   }))).filter((x):x is NonNullable<typeof x>=>!!x);
    list.sort((a,b)=>a.username.localeCompare(b.username,"he"));
    return send(res,200,{stats,users:list});
   }

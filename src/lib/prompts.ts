@@ -4,6 +4,11 @@
  */
 import { toneChoices } from "./catalogs";
 
+/** קצב דיבור ממוצע בעברית: כ-780 אותיות בדקה, כולל הפסקות בין דוברים. */
+export const LETTERS_PER_MINUTE = 780;
+/** תיאור האורך לתסריט. בלי דקות, המודל בוחר אורך שמתאים לנושא. */
+export const podcastLength = (minutes?: number) => (minutes ? `באורך של כ-${minutes} דקות דיבור, כלומר כ-${Math.round((minutes * LETTERS_PER_MINUTE) / 4.6)} מילים בסך הכול,` : "באורך שמתאים לנושא (בין 8 ל-16 שורות)");
+
 export const prompts = {
   magicWrite: (topic: string) =>
     `כתוב טקסט קצר ומקצועי לקריינות בעברית בנושא הבא: "${topic}". השתמש בעברית בלבד. אל תכתוב כותרות, רשימות, כוכביות, סולמיות, סימוני Markdown, מספרי סעיפים, קוד או תגיות. החזר רק את הטקסט הנקי.`,

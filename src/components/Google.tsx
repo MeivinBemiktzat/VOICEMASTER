@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { KeyRound } from "lucide-react";
 import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
-import { cancelKey, issueKey, useKeyIssue } from "../lib/googleKeys";
+import { cancelKey, dismissChoice, issueKey, useKeyIssue } from "../lib/googleKeys";
 import { Working } from "./ui";
 
 let config: Promise<boolean> | null = null;
@@ -29,9 +29,13 @@ export function GoogleButton({ purpose, from, label, className = "", after }: { 
   return <><button type="button" className={`btn btn-outline ${className}`} onClick={() => start(purpose, from)}><Logo />{label}</button>{after}</>;
 }
 
+function useKeySaver() {
+  const { addKey } = useAppStore(), toast = useToast();
+  return (key: string, works: boolean) => { addKey(key); if (works) toast("המפתח מוכן ונשמר בדפדפן", "success"); else toast("המפתח נוצר ונשמר, אבל Google עוד לא הפעילה אותו. נסו להשתמש בו בעוד כמה דקות."); };
+}
 /** הנפקת מפתח Gemini בחשבון Google של המשתמש. */
 export function GoogleKey() {
-  const enabled = useGoogleEnabled(), { running, label, error } = useKeyIssue();
+  const enabled = useGoogleEnabled(), { running, label, error, choose } = useKeyIssue(), save = useKeySaver(), [project, setProject] = useState("");
   if (!enabled && !running) return null;
   return (
     <div className="mt-3" data-guide="settings.google">
@@ -39,6 +43,17 @@ export function GoogleKey() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button className="btn btn-outline" onClick={() => start("keys")}><KeyRound size={16} />הנפקת מפתח עם Google</button>
           <p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-mute">Google תבקש הרשאה לחשבון Google Cloud שלכם, כדי ליצור בו פרויקט ומפתח ל-Gemini בלבד. ההרשאה מתבטלת מיד בסיום, והמפתח נשמר רק בדפדפן הזה.</p>
+        </div>
+      )}
+      {choose && !running && (
+        <div role="alertdialog" aria-label="בחירת פרויקט" className="mt-3 rounded-lg border border-line bg-soft p-3.5">
+          <p className="text-sm leading-6 text-ink">{choose.reason === "quota" ? "Google לא מאפשרת ליצור פרויקט נוסף, כי חשבון Google הזה הגיע למספר הפרויקטים המרבי." : "אין בחשבון Google הזה הרשאה ליצור פרויקט חדש."} אפשר ליצור את המפתח בפרויקט קיים. שום דבר אחר בפרויקט לא ישתנה.</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <select className="field !w-auto min-w-0 flex-1" aria-label="פרויקט קיים" value={project || choose.projects[0].id} onChange={(e) => setProject(e.target.value)}>{choose.projects.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.id}){p.gemini ? " · מ-AI Studio, מומלץ" : ""}</option>)}</select>
+            <button className="btn btn-primary" onClick={() => void issueKey(save, choose.projects.some((p) => p.id === project) ? project : choose.projects[0].id)}>יצירת המפתח בפרויקט הזה</button>
+            <button className="btn btn-quiet" onClick={dismissChoice}>ביטול</button>
+          </div>
+          <p className="mt-2 text-xs leading-5 text-mute">אפשר גם <a className="font-bold text-brand underline" href="https://console.cloud.google.com/cloud-resource-manager" target="_blank" rel="noreferrer">למחוק פרויקטים ישנים</a>. Google מפנה את המקום אחרי כ-30 יום.</p>
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-sm leading-6 text-danger">{error.text}{error.link && <> <a href={error.link.url} target="_blank" rel="noreferrer" className="font-bold underline">{error.link.label}</a></>}</p>}
@@ -53,12 +68,12 @@ const RESULTS: Record<string, [string, "success"?]> = {
 };
 /** מציג את התוצאה שאיתה Google החזיר את המשתמש, ומנקה אותה מהכתובת. */
 export function useGoogleResult() {
-  const { search, pathname } = useLocation(), navigate = useNavigate(), toast = useToast(), { addKey } = useAppStore();
+  const { search, pathname } = useLocation(), navigate = useNavigate(), toast = useToast(), save = useKeySaver();
   const result = new URLSearchParams(search).get("google");
   useEffect(() => {
     if (!result) return;
     navigate(pathname, { replace: true });
-    if (result === "keys") void issueKey((key) => { addKey(key); toast("המפתח מוכן ונשמר בדפדפן", "success"); });
+    if (result === "keys") void issueKey(save);
     else if (Object.hasOwn(RESULTS, result)) toast(...RESULTS[result]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);

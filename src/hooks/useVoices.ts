@@ -3,17 +3,31 @@ import { useAppStore } from "../lib/AppStore";
 import { getVoicesForTtsModel, localizeVoiceOptions } from "../lib/catalogs";
 import { fetchGeminiVoiceLibrary, getSelectedTtsModel, isModernTts } from "../lib/gemini";
 import type { VoiceOption } from "../lib/types";
+import { listElevenVoices } from "../lib/elevenlabs";
+import type { SpeechProvider } from "../lib/speech";
+import { errorMessage } from "../lib/useAiAction";
 
-/** הקולות הזמינים למודל שנבחר: הקטלוג המובנה מיד, והספרייה המורחבת של Google כשהיא נטענת. */
-export function useVoices(): { voices: VoiceOption[]; loading: boolean } {
-  const { apiOpts } = useAppStore();
-  const model = getSelectedTtsModel();
+/** הקולות של הספק: ב-Gemini הקטלוג המובנה מיד והספרייה המורחבת כשהיא נטענת, וב-ElevenLabs הקולות שבחשבון. */
+export function useVoices(wanted?: SpeechProvider): { voices: VoiceOption[]; loading: boolean; error: string } {
+  const { apiOpts, provider: chosen } = useAppStore(), provider = wanted ?? chosen, { elevenKey } = apiOpts;
+  const [eleven, setEleven] = useState<VoiceOption[]>([]), [error, setError] = useState(""), [elevenLoading, setElevenLoading] = useState(false);
+  useEffect(() => {
+    setError("");
+    if (provider !== "elevenlabs") return;
+    if (!elevenKey) return setEleven([]);
+    let active = true;
+    setElevenLoading(true);
+    listElevenVoices({ currentApiKey: "", savedApiKeys: [], elevenKey }).then((v) => { if (active) setEleven(v); }, (e) => { if (active) { setEleven([]); setError(errorMessage(e)); } }).finally(() => { if (active) setElevenLoading(false); });
+    return () => { active = false; };
+  }, [provider, elevenKey]);
+  const [, refresh] = useState(0), model = getSelectedTtsModel();
+  useEffect(() => { const sync = () => refresh((n) => n + 1); window.addEventListener("voicemaster:models", sync); return () => window.removeEventListener("voicemaster:models", sync); }, []);
   const [voices, setVoices] = useState(() => localizeVoiceOptions(getVoicesForTtsModel(model)));
   const [loading, setLoading] = useState(false);
   useEffect(() => {
     const builtIn = getVoicesForTtsModel(model);
     setVoices(localizeVoiceOptions(builtIn));
-    if (!apiOpts.currentApiKey || !isModernTts(model)) return;
+    if (provider !== "gemini" || !apiOpts.currentApiKey || !isModernTts(model)) return;
     let active = true;
     setLoading(true);
     fetchGeminiVoiceLibrary(apiOpts)
@@ -25,6 +39,6 @@ export function useVoices(): { voices: VoiceOption[]; loading: boolean } {
       .catch((error) => console.warn("[VoiceMaster] Voice library fallback:", error))
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [apiOpts, model]);
-  return { voices, loading };
+  }, [apiOpts, model, provider]);
+  return provider === "elevenlabs" ? { voices: eleven, loading: elevenLoading, error } : { voices, loading, error: "" };
 }

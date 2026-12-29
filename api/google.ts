@@ -10,7 +10,7 @@ const cookie = (name: string, value: string, seconds: number) => `${name}=${valu
 const back = (res: VercelResponse, path: string, result: string) => res.redirect(302, `${path}?google=${result}`);
 
 async function callback(req: VercelRequest, res: VercelResponse) {
-  const saved = unseal<OAuthState>(readCookie(req, STATE_COOKIE)), page = saved ? (saved.purpose === "login" ? "/login" : "/settings") : "/login";
+  const saved = unseal<OAuthState>(readCookie(req, STATE_COOKIE)), page = saved ? (saved.purpose === "login" ? "/login" : saved.purpose === "keys" ? "/settings/keys" : "/settings/account") : "/login";
   const clear = cookie(STATE_COOKIE, "", 0);
   res.setHeader("Set-Cookie", clear);
   if (!saved || typeof req.query.state !== "string" || req.query.state !== saved.state) return back(res, page, "expired");
@@ -47,7 +47,7 @@ async function provision(req: VercelRequest, res: VercelResponse) {
   } catch (error: any) {
     if (!(error instanceof ProvisionError)) throw error;
     console.error(`[VoiceMaster][google-keys] ${error.code}: ${error.message}`);
-    return res.status(error.code === "expired" ? 401 : 422).json({ code: error.code });
+    return res.status(error.code === "expired" ? 401 : 422).json({ code: error.code, api: error.api, link: error.link });
   }
 }
 

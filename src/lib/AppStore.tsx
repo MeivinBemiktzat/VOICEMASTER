@@ -6,9 +6,15 @@ import { styleCatalog as baseStyleCatalog } from "./catalogs";
 import { LOCAL_OWNER, adoptLocalTracks, clearTracks as clearLocal, deleteTrack, getTracks, renameTrack as renameLocal, saveTrack, storageMessage, type LocalTrack } from "./localTracks";
 import { useAuth } from "./AuthContext";
 import { useDarkMode } from "../hooks/useDarkMode";
+import { hasSpeechKey, providerOf, type SpeechProvider } from "./speech";
+import { forgetEleven } from "./elevenlabs";
+import { setUsageAccount } from "./usage";
+import { notify } from "./notify";
 
 export interface NewTrack {
-  blob: Blob; title: string; voice: string; style: string; kind: TrackKind; duration?: number; sourceText?: string;
+  blob: Blob; title: string; voice: string; style: string; kind: TrackKind; duration?: number; sourceText?: string; model?: string;
+  /** קובץ שהמשתמש העלה או מיקס שייצא: אין צורך להודיע שהוא מוכן */
+  quiet?: boolean;
 }
 
 interface AppStoreValue {
@@ -18,6 +24,15 @@ interface AppStoreValue {
   addKey: (key: string) => void;
   removeKey: (key: string) => void;
   selectKey: (key: string) => void;
+  elevenKey: string;
+  setElevenKey: (key: string) => void;
+  groqKey: string;
+  setGroqKey: (key: string) => void;
+  /** ספק הקריינות, לפי הקול שנבחר */
+  provider: SpeechProvider;
+  setProvider: (provider: SpeechProvider) => void;
+  /** יש מפתח לספק הקריינות הנוכחי */
+  canSpeak: boolean;
 
   customStyles: StyleOption[];
   allStyles: StyleOption[];
@@ -40,7 +55,7 @@ interface AppStoreValue {
   /** נראות תמונת הרקע, 0 עד 100 */
   backdrop: number;
   setBackdrop: (value: number) => void;
-  /** גודל הטקסט באחוזים */
+  /** גודל הטקסט באחוזים, 85 עד 160 */
   textSize: number;
   setTextSize: (value: number) => void;
 
@@ -54,6 +69,7 @@ interface AppStoreValue {
   storageReady: boolean;
 }
 
+const READY: Record<TrackKind, string> = { narration: "הקריינות מוכנה", podcast: "הפודקאסט מוכן", music: "המוזיקה מוכנה", mix: "המיקס מוכן", audio: "קובץ השמע מוכן" };
 const AppStoreContext = createContext<AppStoreValue | null>(null);
 
 function usePersistentText(key: string, fallback: string): [string, (value: string) => void] {
@@ -93,19 +109,29 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [draftText, setDraftText] = usePersistentText(STORAGE_KEYS.draft, "");
   const [voice, setVoice] = usePersistentText(STORAGE_KEYS.voice, "Charon");
   const [style, setStyle] = usePersistentText(STORAGE_KEYS.style, "professional");
+  const [elevenKey, saveElevenKey] = usePersistentText(STORAGE_KEYS.elevenKey, ""), [groqKey, saveGroqKey] = usePersistentText(STORAGE_KEYS.groqKey, "");
+  const setElevenKey = useCallback((key: string) => { forgetEleven(); saveElevenKey(key.trim()); }, [saveElevenKey]), setGroqKey = useCallback((key: string) => saveGroqKey(key.trim()), [saveGroqKey]);
+  const provider = providerOf(voice);
+  // לכל ספק נזכר הקול האחרון שנבחר בו.
+  const setProvider = useCallback((next: SpeechProvider) => {
+    if (next === providerOf(voice)) return;
+    writeText(`${STORAGE_KEYS.voice}_${providerOf(voice)}`, voice);
+    setVoice(readText(`${STORAGE_KEYS.voice}_${next}`, next === "elevenlabs" ? "el:JBFqnCBsd6RMkjVDRZzb" : "Charon"));
+  }, [setVoice, voice]);
   const { isDark } = useDarkMode();
   const [storageReady, setStorageReady] = useState(false);
   const [accent, setAccentState] = useState(readAccent);
   const [compact, setCompactState] = useState(() => readText(STORAGE_KEYS.compact) === "true");
   const [accentHue, setAccentHue] = usePersistentNumber(STORAGE_KEYS.customAccent, 200, 0, 360);
   const [backdrop, setBackdrop] = usePersistentNumber(STORAGE_KEYS.backdrop, 70, 0, 100);
-  const [textSize, setTextSize] = usePersistentNumber(STORAGE_KEYS.textSize, 100, 85, 130);
+  const [textSize, setTextSize] = usePersistentNumber(STORAGE_KEYS.textSize, 100, 85, 160);
   // כתובת אחת לכל הקלטה לאורך כל חייה, כדי שנגן פעיל לא ייקטע כשמתווספת הקלטה.
   const urls = useRef(new Map<string, string>());
 
   const setAccent = useCallback((value: string) => { setAccentState(value); writeStored(STORAGE_KEYS.accent, value); }, []);
   const setCompact = useCallback((value: boolean) => { setCompactState(value); writeStored(STORAGE_KEYS.compact, value); }, []);
 
+  useEffect(() => { setUsageAccount(!!user); }, [user]);
   useEffect(() => { writeStored(STORAGE_KEYS.customStyles, customStyles); }, [customStyles]);
   useEffect(() => {
     document.documentElement.dataset.accent = accent;
@@ -149,17 +175,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
   const removeCustomStyle = useCallback((value: string) => setCustomStyles((prev) => prev.filter((s) => s.value !== value)), []);
 
-  const addTrack = useCallback(async (input: NewTrack): Promise<Track> => {
+  const addTrack = useCallback(async ({ quiet, ...input }: NewTrack): Promise<Track> => {
     const record: LocalTrack = { ...input, ownerId: ownerId || LOCAL_OWNER, id: crypto.randomUUID(), createdAt: Date.now() };
     // קודם שומרים את האודיו, ורק אחר כך מעדכנים סטטיסטיקה: תקלה בשרת לעולם לא תאבד הקלטה.
     try { await saveTrack(record); } catch (error) { throw new Error(storageMessage(error)); }
     void navigator.storage?.persist?.().catch(() => false);
     const track = withUrl(record);
     setTracks((prev) => [track, ...prev]);
+    if (!quiet) notify({ type: "speech", title: READY[input.kind], body: track.title, href: "/history", key: `track:${track.id}` });
     if (user && (input.kind === "narration" || input.kind === "podcast")) {
       void fetch("/api/voiceovers", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: input.title, voice: input.voice, style: input.style, kind: input.kind, sourceText: input.sourceText }),
+        body: JSON.stringify({ kind: input.kind, characters: input.sourceText?.length ?? 0 }),
       }).catch(() => undefined);
     }
     return track;
@@ -185,10 +212,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const allStyles = useMemo(() => [...baseStyleCatalog, ...customStyles], [customStyles]);
   const { currentApiKey, savedApiKeys } = apiKeys;
-  const apiOpts = useMemo(() => ({ currentApiKey, savedApiKeys }), [currentApiKey, savedApiKeys]);
+  const apiOpts = useMemo(() => ({ currentApiKey, savedApiKeys, elevenKey, groqKey }), [currentApiKey, savedApiKeys, elevenKey, groqKey]);
 
   const value: AppStoreValue = {
-    ...apiKeys, apiOpts, customStyles, allStyles, addCustomStyle, removeCustomStyle,
+    ...apiKeys, elevenKey, setElevenKey, groqKey, setGroqKey, provider, setProvider, canSpeak: hasSpeechKey(provider, apiOpts), apiOpts, customStyles, allStyles, addCustomStyle, removeCustomStyle,
     draftText, setDraftText, voice, setVoice, style, setStyle, accent, setAccent, compact, setCompact, accentHue, setAccentHue, backdrop, setBackdrop, textSize, setTextSize,
     ownerId, tracks, addTrack, renameTrack, removeTrack, clearTracks, storageReady,
   };
