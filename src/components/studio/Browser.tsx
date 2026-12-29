@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AudioLines, ChevronDown, ChevronLeft, Drum, FileAudio, FolderOpen, Library, Loader2, Music, Pause, Piano, Play, Plus, Search, SlidersHorizontal, Sparkles, SquarePen, Upload, type LucideIcon } from "lucide-react";
+import { Link } from "react-router-dom";
 import * as studio from "../../lib/studio/store";
 import { useStudio } from "../../lib/studio/store";
 import { patternIdOf, projectEnd } from "../../lib/studio/types";
@@ -7,7 +8,10 @@ import { allEffects, isLiveEffect } from "../../lib/studio/effects";
 import { BEATS } from "../../lib/studio/patterns";
 import { PRESETS } from "../../lib/studio/instruments";
 import { DRAG_TYPE, editableMood, itemKey, placeItem, previewPosition, togglePreview, usePreview, type BrowserItem } from "../../lib/studio/browser";
-import { SOUND_EFFECTS } from "../../lib/sfx";
+import { AMBIENT, SOUND_EFFECTS } from "../../lib/sfx";
+import { elevenSound } from "../../lib/elevenlabs";
+import { decodeBlob } from "../../lib/studio/engine";
+import { useAiAction } from "../../lib/useAiAction";
 import { MOODS } from "../../lib/music";
 import { useAppStore } from "../../lib/AppStore";
 import { useToast } from "../../lib/ToastContext";
@@ -46,6 +50,26 @@ function PreviewBar({ onToggle }: { onToggle: () => void }) {
   );
 }
 
+/** אפקט קולי לפי תיאור חופשי, דרך ElevenLabs. נשמר בספרייה ונוסף לציר. */
+function SoundMaker() {
+  const { apiOpts, elevenKey, addTrack } = useAppStore(), [prompt, setPrompt] = useState(""), [seconds, setSeconds] = useState(0), { run, loadingKey, cancel } = useAiAction("studio-sound"), showToast = useToast();
+  const create = () => void run("sound", (signal) => elevenSound(prompt.trim(), seconds || undefined, { ...apiOpts, signal }), async (blob) => {
+    const { duration } = await decodeBlob(blob), title = prompt.trim().slice(0, 50), saved = await addTrack({ blob, duration, title, voice: "אפקט קולי", style: "", kind: "audio" });
+    await studio.addAudio({ blob, name: title, kind: "effect", origin: `track:${saved.id}` });
+    showToast("הצליל נוסף לציר", "success");
+  });
+  return (
+    <details className="mt-2 rounded-lg border border-line p-2.5"><summary className="cursor-pointer text-xs font-bold text-ink">יצירה לפי תיאור</summary>
+      {elevenKey ? <div className="mt-2.5 space-y-2">
+        <textarea className="field resize-y" rows={2} value={prompt} maxLength={450} onChange={(e) => setPrompt(e.target.value)} placeholder="למשל: דלת עץ כבדה נפתחת באיטיות" aria-label="תיאור הצליל" />
+        <select className="field" aria-label="אורך הצליל" value={seconds} onChange={(e) => setSeconds(+e.target.value)}><option value={0}>אורך אוטומטי</option>{[1, 2, 3, 5, 10, 15, 22, 30].map((s) => <option key={s} value={s}>{s === 1 ? "שנייה" : `${s} שניות`}</option>)}</select>
+        {loadingKey ? <button className="btn btn-quiet w-full" onClick={cancel}><Loader2 size={15} className="animate-spin" />עצירה</button> : <button className="btn btn-primary w-full" disabled={!prompt.trim()} onClick={create}>יצירה והוספה לציר</button>}
+        <p className="text-[11px] leading-4 text-mute">צורך קרדיטים מחשבון ElevenLabs.</p>
+      </div> : <p className="mt-2 text-xs leading-5 text-mute">דורש מפתח ElevenLabs. <Link to="/settings/keys" className="font-bold text-brand underline">הוספה</Link></p>}
+    </details>
+  );
+}
+
 export default function Browser({ onFiles }: { onFiles: (files: File[]) => void }) {
   const store = useAppStore(), { project, sources } = useStudio(), showToast = useToast(), preview = usePreview();
   const [open, setOpen] = useState<Set<string>>(() => new Set(["library", "beats"])), [query, setQuery] = useState(""), [adding, setAdding] = useState<string | null>(null), [last, setLast] = useState<Entry | null>(null);
@@ -67,7 +91,7 @@ export default function Browser({ onFiles }: { onFiles: (files: File[]) => void 
         await studio.addAudio({ blob: result.blob, name: result.name, kind: "music", origin: `track:${saved.id}` }, { start: 0 });
         showToast("המוזיקה נוספה לציר", "success");
       }} /></div></details>) },
-    { id: "sfx", label: "אפקטים קוליים", icon: Sparkles, items: SOUND_EFFECTS.map((name) => ({ type: "sfx", id: name, name })) },
+    { id: "sfx", label: "אפקטים קוליים", icon: Sparkles, items: SOUND_EFFECTS.map((name) => ({ type: "sfx", id: name, name, note: AMBIENT.has(name) ? "רקע" : undefined })), extra: <SoundMaker /> },
     { id: "effects", label: "אפקטים לערוץ", icon: SlidersHorizontal, silent: true, items: allEffects().filter((e) => isLiveEffect(e.value)).map((e) => ({ type: "effect", id: e.value, name: e.label, note: e.group })) },
   ];
   const q = query.trim().toLowerCase(), found = q ? sections.map((s) => ({ ...s, extra: undefined, hint: undefined, items: s.items.filter((i) => `${i.name} ${i.note ?? ""}`.toLowerCase().includes(q)) })).filter((s) => s.items.length) : sections;

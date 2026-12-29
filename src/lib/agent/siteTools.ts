@@ -1,6 +1,7 @@
 import type { AgentTool, Schema, ToolContext } from "./types";
 import { isDarkMode, setDark } from "../../hooks/useDarkMode";
 import { getSelectedTextModel, getSelectedTtsModel, listModels } from "../gemini";
+import { getElevenModel, listElevenModels, setElevenModel } from "../elevenlabs";
 import { GUIDE_TARGETS, startGuide, STUDIO_TOUR, targetInfo } from "../guide";
 import { chatById, getAgent, pinChat, remember, removeChats, renameChat, updateMemory } from "./agent";
 import { recallPast } from "./past";
@@ -8,7 +9,7 @@ import { findControl, fill, press, readScreen, riskOf } from "./screen";
 
 const str = (description: string, options?: string[]): Schema => ({ type: "string", description, ...(options ? { enum: options } : {}) }), num = (description: string): Schema => ({ type: "number", description }), bool = (description: string): Schema => ({ type: "boolean", description });
 const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required });
-const PAGES: Record<string, string> = { home: "/", agent: "/agent", studio: "/editor", narration: "/narration", podcast: "/podcast", music: "/music", library: "/history", settings: "/settings", updates: "/updates", about: "/about", contact: "/contact", login: "/login", register: "/register", admin: "/admin" };
+const PAGES: Record<string, string> = { home: "/", agent: "/agent", studio: "/editor", narration: "/narration", podcast: "/podcast", music: "/music", tools: "/tools", phone: "/phone", library: "/history", settings: "/settings", settings_keys: "/settings/keys", settings_models: "/settings/models", settings_appearance: "/settings/appearance", settings_accessibility: "/settings/accessibility", settings_notifications: "/settings/notifications", settings_usage: "/settings/usage", settings_account: "/settings/account", keys_guide: "/guide/keys", updates: "/updates", about: "/about", contact: "/contact", login: "/login", register: "/register", admin: "/admin" };
 const within = (value: unknown, min: number, max: number) => { const n = Number(value); if (!Number.isFinite(n)) throw new Error(`הערך ${String(value)} אינו מספר.`); return Math.min(max, Math.max(min, n)); };
 export async function approve(ctx: ToolContext, question: string) { if (!await ctx.confirm(question)) throw new Error("המשתמש לא אישר את הפעולה. אל תנסה שוב בדרך אחרת."); }
 /** נותן לעמוד זמן להתעדכן לפני שקוראים אותו. */
@@ -49,20 +50,22 @@ export const siteTools: AgentTool[] = [
   },
   {
     name: "set_appearance", label: "משנה את העיצוב", description: "משנה את מראה האתר: מצב כהה או בהיר, צבע הדגשה, תמונת הרקע, גודל הטקסט וצפיפות. שלח רק את מה שיש לשנות.",
-    parameters: obj({ theme: str("מצב תצוגה", ["dark", "light"]), accent: str("צבע הדגשה. custom עם hue לכל גוון אחר", ["blue", "violet", "sun", "teal", "rose", "green", "custom"]), hue: num("גוון 0 עד 360 (0 אדום, 120 ירוק, 240 כחול). קובע צבע אישי"), background_percent: num("נראות תמונת הרקע, 0 עד 100"), text_size_percent: num("גודל טקסט, 85 עד 130"), compact: bool("מרווחים צפופים") }),
+    parameters: obj({ theme: str("מצב תצוגה", ["dark", "light"]), accent: str("צבע הדגשה. custom עם hue לכל גוון אחר", ["blue", "violet", "sun", "teal", "rose", "green", "custom"]), hue: num("גוון 0 עד 360 (0 אדום, 120 ירוק, 240 כחול). קובע צבע אישי"), background_percent: num("נראות תמונת הרקע, 0 עד 100"), text_size_percent: num("גודל טקסט, 85 עד 160"), compact: bool("מרווחים צפופים") }),
     run: (args, { host }) => {
       const h = host();
       if (args.theme) setDark(args.theme === "dark");
       if (args.hue !== undefined) { h.setAccentHue(within(args.hue, 0, 360)); h.setAccent("custom"); } else if (args.accent) h.setAccent(String(args.accent));
       if (args.background_percent !== undefined) h.setBackdrop(within(args.background_percent, 0, 100));
-      if (args.text_size_percent !== undefined) h.setTextSize(within(args.text_size_percent, 85, 130));
+      if (args.text_size_percent !== undefined) h.setTextSize(within(args.text_size_percent, 85, 160));
       if (args.compact !== undefined) h.setCompact(!!args.compact);
       return { theme: isDarkMode() ? "dark" : "light", changed: args };
     },
   },
   {
-    name: "set_models", label: "בוחר מודלים", description: "מציג את המודלים הזמינים למפתח של המשתמש, או קובע מודל שפה ומודל קריינות. קרא קודם בלי ארגומנטים.", parameters: obj({ text_model: str("שם מודל שפה"), tts_model: str("שם מודל קריינות") }),
-    run: async ({ text_model, tts_model }, { host }) => {
+    name: "set_models", label: "בוחר מודלים", description: "מציג את המודלים הזמינים למפתח של המשתמש, או קובע מודל שפה, מודל קריינות של Gemini ומודל של ElevenLabs. קרא קודם בלי ארגומנטים.", parameters: obj({ eleven_model: str("מזהה מודל ElevenLabs"), text_model: str("שם מודל שפה"), tts_model: str("שם מודל קריינות") }),
+    run: async ({ text_model, tts_model, eleven_model }, { host }) => {
+      const eleven = host().apiOpts.elevenKey ? (await listElevenModels(host().apiOpts)).filter((m) => m.tts) : [];
+      if (eleven_model) { if (!eleven.some((m) => m.id === eleven_model)) throw new Error(eleven.length ? `המודל לא נמצא. הזמינים: ${eleven.map((m) => m.id).join(", ")}` : "אין מפתח ElevenLabs."); setElevenModel(eleven_model); }
       const names = (await listModels(host().apiOpts)).map((m) => String(m.name || "").replace(/^models\//, ""));
       for (const [key, value] of [["voicemaster_text_model", text_model], ["voicemaster_tts_model", tts_model]] as const) {
         if (!value) continue;
@@ -71,7 +74,7 @@ export const siteTools: AgentTool[] = [
         localStorage.setItem(key, value);
       }
       window.dispatchEvent(new Event("voicemaster:models"));
-      return { text_model: getSelectedTextModel(), tts_model: getSelectedTtsModel(), ...(!text_model && !tts_model ? { available: names.filter((n) => /^gem/.test(n)).slice(0, 60) } : {}) };
+      return { text_model: getSelectedTextModel(), tts_model: getSelectedTtsModel(), ...(eleven.length ? { eleven_model: getElevenModel() } : {}), ...(!text_model && !tts_model && !eleven_model ? { eleven_available: eleven.map((m) => m.id), available: names.filter((n) => /^gem/.test(n)).slice(0, 60) } : {}) };
     },
   },
   {
@@ -93,7 +96,7 @@ export const siteTools: AgentTool[] = [
     parameters: obj({ ref: str("המזהה מ-read_screen"), action: str("פעולה", ["click", "fill"]), value: str("הערך למילוי, או תשובה לחלון ששואל שם. לתיבת סימון: true או false") }, ["ref", "action"]),
     run: async ({ ref, action, value }, ctx) => {
       const page = ctx.host().page, el = findControl(ref, page);
-      if (action === "fill") { fill(el, String(value ?? "")); await settle(); return { ok: true }; }
+      if (action === "fill") { fill(el, String(value ?? ""), page); await settle(); return { ok: true }; }
       const risk = riskOf(el, page);
       if (risk) await approve(ctx, `ללחוץ על "${risk}"?`);
       if (!el.isConnected) throw new Error("הרכיב נסגר בינתיים. קרא שוב ל-read_screen.");

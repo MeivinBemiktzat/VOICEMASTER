@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AudioLines, Combine, Copy, Loader2, Scissors, Trash2, Volume2, VolumeX, Wand2, X } from "lucide-react";
+import { AudioLines, Combine, Copy, Loader2, Scissors, Sparkles, SplitSquareHorizontal, Trash2, Volume2, VolumeX, Wand2, X } from "lucide-react";
 import * as studio from "../../lib/studio/store";
 import { useStudio } from "../../lib/studio/store";
 import { mapClips, mapTrack } from "../../lib/studio/edits";
@@ -58,6 +58,8 @@ function ClipInspector({ clips }: { clips: Clip[] }) {
         <button className="btn btn-quiet !px-2" onClick={() => studio.duplicate(ids)}><Copy size={15} />שכפול</button>
         <button className="btn btn-quiet !px-2" disabled={working} onClick={() => void act(() => studio.normalize(ids), () => "העוצמה אוזנה")}><AudioLines size={15} />איזון עוצמה</button>
         <button className="btn btn-quiet !px-2" onClick={() => void act(() => studio.removeSilence(ids), (saved: number) => (saved > 0.05 ? `קוצרו ${saved.toFixed(1)} שניות של שקט` : "לא נמצאו שקטים ארוכים"))}><Scissors size={15} />הסרת שקטים</button>
+        <button className="btn btn-quiet !px-2" aria-pressed={clips.every((c) => c.effects.some((e) => e.type === "denoise"))} onClick={() => { const on = clips.every((c) => c.effects.some((e) => e.type === "denoise")); setEffects("ניקוי רעש", (list) => (on ? list.filter((e) => e.type !== "denoise") : [...list.filter((e) => e.type !== "denoise"), { type: "denoise", amount: 1 }])); }}><Sparkles size={15} />ניקוי רעש</button>
+        <button className="btn btn-quiet !px-2" title="חיתוך באמצע כל הפסקה בדיבור" onClick={() => void act(() => studio.splitBySilence(ids), (n: number) => (n ? `נוצרו ${n} חיתוכים` : "לא נמצאו הפסקות ארוכות"))}><SplitSquareHorizontal size={15} />פיצול לפי הפסקות</button>
         {clips.length > 1 && <button className="btn btn-quiet !px-2" onClick={() => void act(() => studio.crossfadeClips(ids))}>מעבר הדרגתי</button>}
         <button className={`btn btn-quiet !px-2 ${clips.length > 1 ? "" : "col-span-2"}`} disabled={working} title="מאחד את הקליפים והאפקטים לקליפ אחד" onClick={() => void act(() => studio.merge(ids), () => "הקליפים אוחדו")}><Combine size={15} />{clips.length > 1 ? "מיזוג" : "קיבוע אפקטים"}</button>
         {music && <button className="btn btn-quiet col-span-2 !px-2" onClick={() => void act(() => studio.fitToProject(clip.id))}><Wand2 size={15} />התאמה לאורך הקריינות</button>}

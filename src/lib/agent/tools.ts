@@ -1,3 +1,4 @@
+import type { SpeechProgress } from "../speechPipeline";
 import type { AgentHost, AgentTool, Schema, ToolContext } from "./types";
 import * as studio from "../studio/store";
 import * as edits from "../studio/edits";
@@ -5,11 +6,19 @@ import * as player from "../studio/player";
 import { clipDuration, clipEnd, projectEnd, type Clip, type StudioTrack, type TrackRole } from "../studio/types";
 import { allEffects, effectDef, effectLabel, PRIMITIVE_TYPES, sanitizeNodes, saveCustomEffect } from "../studio/effects";
 import { downloadBlob, encodeBuffer, EXPORT_FORMATS, type ExportFormat } from "../studio/exporter";
-import { renderProject } from "../studio/engine";
+import { decodeBlob, renderProject } from "../studio/engine";
 import { createMusic, MOODS, type MusicEngine } from "../music";
 import { createSoundEffect, SOUND_EFFECTS } from "../sfx";
-import { geminiAudioCall, geminiPodcastAudioCall, transcribeAudio } from "../gemini";
-import { styleInstruction } from "../catalogs";
+import { geminiTextCall, getSelectedTtsModel, transcribeAudio } from "../gemini";
+import { getVoicesForTtsModel, localizeVoiceOptions, styleInstruction } from "../catalogs";
+import { elevenSound, listElevenVoices } from "../elevenlabs";
+import { hasSpeechKey, narrate, narrateDialogue, planSpeech, PROVIDERS, providerOf, quotaNotice, speechModel, type SpeechProvider } from "../speech";
+import { DIRECTIONS } from "../audio/directions";
+import { podcastLength, prompts } from "../prompts";
+import { notify } from "../notify";
+import { quotaDay } from "../usage";
+import { findRecording } from "./recordings";
+import { moreTools } from "./moreTools";
 import { encodeWavChannels } from "../audio/wav";
 import { resample } from "../studio/dsp";
 
@@ -60,10 +69,14 @@ const describeClip = (c: Clip) => ({
 });
 const summary = () => { const { project } = studio.getStudio(); return { project_duration: round(projectEnd(project)), clips: project.clips.length }; };
 
-function resolveVoice(host: AgentHost, ref: unknown): string {
+async function voicesOf(host: AgentHost, provider: SpeechProvider) {
+  if (host.provider === provider && host.voices.length) return host.voices;
+  return provider === "elevenlabs" ? listElevenVoices(host.apiOpts) : localizeVoiceOptions(getVoicesForTtsModel(getSelectedTtsModel()));
+}
+async function resolveVoice(host: AgentHost, ref: unknown): Promise<string> {
   if (!ref) return host.voice;
-  const value = String(ref).trim().toLowerCase();
-  const voice = host.voices.find((v) => v.id.toLowerCase() === value || v.name.toLowerCase() === value);
+  const value = String(ref).trim().toLowerCase(), find = (list: AgentHost["voices"]) => list.find((v) => v.id.toLowerCase() === value || v.name.toLowerCase() === value), other: SpeechProvider = host.provider === "gemini" ? "elevenlabs" : "gemini";
+  const voice = find(host.voices) ?? (hasSpeechKey(other, host.apiOpts) ? find(await voicesOf(host, other).catch(() => [])) : undefined);
   if (!voice) throw new Error(`הקול "${ref}" לא נמצא. קרא ל-list_options עם category=voices.`);
   return voice.id;
 }
@@ -75,9 +88,19 @@ function resolveStyle(host: AgentHost, ref: unknown): string {
 function requireAccount(host: AgentHost) {
   if (!host.canCreate) throw new Error("המשתמש אינו מחובר. הפקת קריינות דורשת התחברות: הצע לו להתחבר דרך כפתור ההתחברות.");
 }
+/** בודק מפתח ומכסה לפני הפקה, כדי לא להתחיל משהו שלא יוכל להסתיים. */
+async function beforeSpeech(text: string, voice: string, ctx: ToolContext) {
+  const h = ctx.host(), provider = providerOf(voice), label = PROVIDERS.find((p) => p.value === provider)!.label;
+  if (!hasSpeechKey(provider, h.apiOpts)) throw new Error(`אין מפתח ${label}. המשתמש יכול להוסיף אותו בהגדרות, בעמוד המפתחות.`);
+  const plan = planSpeech(provider, text), notice = await quotaNotice(provider, { ...plan, chars: text.length }, h.apiOpts).catch(() => null);
+  if (!notice) return;
+  notify({ type: "quota", title: notice.level === "low" ? "המכסה עומדת להסתיים" : "אין מספיק מכסה להפקה", body: notice.text, href: "/settings/usage", key: `quota:${provider}:${notice.level}:${quotaDay()}` });
+  if (notice.level === "blocked" && !await ctx.confirm(`${notice.text}\n\nלנסות להפיק בכל זאת?`)) throw new Error("ההפקה לא התחילה, כי המכסה אינה מספיקה והמשתמש בחר לא לנסות.");
+}
+const speechProgress = (ctx: ToolContext) => (p: SpeechProgress) => ctx.progress(p.message, p.fraction ?? (p.startedAt && p.expectedMs ? Math.min(0.95, (Date.now() - p.startedAt) / p.expectedMs) : undefined));
 const placement = { add_to_studio: bool("להוסיף לציר הזמן באולפן. ברירת מחדל true"), start: num("זמן התחלה בציר בשניות. ברירת מחדל: אחרי הקליפ האחרון בערוץ") };
 
-async function placeTrack(host: AgentHost, item: { blob: Blob; title: string; voice: string; style: string; kind: "narration" | "podcast" | "music"; duration?: number; sourceText?: string }, args: any) {
+async function placeTrack(host: AgentHost, item: { blob: Blob; title: string; voice: string; style: string; kind: "narration" | "podcast" | "music"; duration?: number; sourceText?: string; model?: string }, args: any) {
   const saved = await host.addTrack(item);
   if (args.add_to_studio === false) return { library_id: short(saved.id), title: saved.title, duration: item.duration && round(item.duration) };
   const clip = await studio.addAudio({ blob: item.blob, name: item.title, kind: item.kind, origin: `track:${saved.id}` }, { start: args.start === undefined ? undefined : clampTo(args.start, 0, 3600) });
@@ -95,17 +118,18 @@ export const builtInTools: AgentTool[] = [
         tracks: project.tracks.map((t) => ({ id: short(t.id), name: t.name, role: t.role, volume_percent: Math.round(t.volume * 100), pan: t.pan, mute: t.mute, solo: t.solo, duck_db: t.duck, compress: t.compress, reverb: t.reverb, eq: [t.low, t.mid, t.high], ...(t.effects.length ? { effects: t.effects.map((e) => effectLabel(e.type)) } : {}), ...(t.automation.length ? { automation_points: t.automation.length } : {}) })), bpm: project.bpm, beats: project.beats, loop: project.loop, markers: project.markers.map((m) => ({ name: m.name, time: round(m.time) })), patterns: patternSummary(),
         clips: project.clips.slice(0, 150).map(describeClip), selected: selection.map(short), range, can_undo: canUndo, playback: player.playbackStatus(), playhead: round(player.playhead()),
         library: h.tracks.slice(0, 30).map((t) => ({ id: short(t.id), title: t.title, kind: t.kind, duration: t.duration && round(t.duration) })),
-        draft_text: h.draftText.slice(0, 1500), voice: h.voice, style: h.style, logged_in: h.canCreate,
+        draft_text: h.draftText.slice(0, 1500), voice: h.voice, provider: h.provider, style: h.style, logged_in: h.canCreate,
       };
     },
   },
   {
-    name: "list_options", label: "בודק אפשרויות זמינות", description: "רשימת הקולות, הסגנונות, האפקטים לקליפ, מצבי הרוח למוזיקה או אפקטי הקול הזמינים.",
-    parameters: obj({ category: str("הקטגוריה", ["voices", "styles", "effects", "moods", "sound_effects"]), search: str("סינון חופשי, למשל נשי, גברי או רגוע") }, ["category"]),
-    run: ({ category, search }, { host }) => {
+    name: "list_options", label: "בודק אפשרויות זמינות", description: "רשימת הקולות של ספק, הסגנונות, ההנחיות הקוליות, האפקטים לקליפ, מצבי הרוח למוזיקה או אפקטי הקול הזמינים.",
+    parameters: obj({ category: str("הקטגוריה", ["voices", "styles", "directions", "effects", "moods", "sound_effects"]), provider: str("ספק הקולות. ברירת מחדל: הנוכחי", ["gemini", "elevenlabs"]), search: str("סינון חופשי, למשל נשי, גברי או רגוע") }, ["category"]),
+    run: async ({ category, search, provider }, { host }) => {
       const h = host(), q = String(search || "").trim().toLowerCase(), pick = (text: string) => !q || text.toLowerCase().includes(q);
       const gender = { male: "גברי", female: "נשי", neutral: "ניטרלי" };
-      if (category === "voices") return h.voices.map((v) => ({ id: v.id, name: v.name, gender: gender[v.gender ?? "neutral"], character: v.description })).filter((v) => pick(Object.values(v).join(" "))).slice(0, 60);
+      if (category === "directions") return DIRECTIONS.map((d) => d.names[0]);
+      if (category === "voices") return (await voicesOf(h, provider === "gemini" || provider === "elevenlabs" ? provider : h.provider)).map((v) => ({ id: v.id, name: v.name, gender: gender[v.gender ?? "neutral"], character: v.description })).filter((v) => pick(Object.values(v).join(" "))).slice(0, 60);
       if (category === "styles") return h.allStyles.filter((s) => pick(`${s.value} ${s.label}`)).map((s) => ({ value: s.value, label: s.label }));
       if (category === "effects") return allEffects().filter((e) => pick(`${e.value} ${e.label}`)).map((e) => ({ value: e.value, label: e.label }));
       if (category === "moods") return MOODS.map((m) => ({ value: m.id, label: m.label, tempo: m.tempo }));
@@ -118,40 +142,46 @@ export const builtInTools: AgentTool[] = [
     run: ({ text }, { host }) => { host().setDraftText(String(text)); return { ok: true, characters: String(text).length }; },
   },
   {
-    name: "set_voice_and_style", label: "בוחר קול וסגנון", description: "קובע את הקול והסגנון כברירת מחדל לקריינות.",
+    name: "set_voice_and_style", label: "בוחר קול וסגנון", description: "קובע את הקול והסגנון כברירת מחדל לקריינות. קול של ספק אחר מחליף גם את הספק.",
     parameters: obj({ voice: str("מזהה או שם הקול"), style: str("ערך הסגנון") }),
-    run: ({ voice, style }, { host }) => {
-      const h = host(), v = resolveVoice(h, voice), s = resolveStyle(h, style);
+    run: async ({ voice, style }, { host }) => {
+      const h = host(), v = await resolveVoice(h, voice), s = resolveStyle(h, style);
       if (style && !h.allStyles.some((x) => x.value === s)) throw new Error("הסגנון לא נמצא. קרא ל-list_options עם category=styles.");
       if (voice) h.setVoice(v); if (style) h.setStyle(s);
       return { voice: v, style: s };
     },
   },
   {
-    name: "create_narration", label: "מפיק קריינות", description: "מפיק קריינות מטקסט, שומר בספרייה ומוסיף לאולפן. הטקסט מוקרא מילה במילה, ולכן כתוב אותו נקי וללא הוראות. לטקסט עם כמה קולות או להפסקות מדויקות קרא לכלי כמה פעמים.",
+    name: "create_narration", label: "מפיק קריינות", description: "מפיק קריינות מטקסט, שומר בספרייה ומוסיף לאולפן. הטקסט מוקרא מילה במילה. לשינוי הגשה באמצע הטקסט הוסף הנחיה בסוגריים מרובעים, למשל [דרמטי], [צוחק], [הפסקה] או [רגיל]: היא חלה על מה שאחריה ואינה מוקראת. לכמה קולות קרא לכלי כמה פעמים. בלי text מוקראת הטיוטה, וזה חוסך כתיבה חוזרת שלה.",
     parameters: obj({ text: str("הטקסט להקראה. אם חסר, תוקרא הטיוטה"), voice: str("מזהה או שם קול"), style: str("ערך סגנון מהרשימה, או תיאור חופשי באנגלית, למשל: slow, warm, reassuring"), title: str("שם קצר להקלטה"), ...placement }),
-    run: async (args, { host, signal, progress }) => {
-      const h = host(); requireAccount(h);
+    run: async (args, ctx) => {
+      const { host, signal } = ctx, h = host(); requireAccount(h);
       const text = String(args.text || h.draftText).trim();
       if (!text) throw new Error("אין טקסט להקראה.");
-      const voice = resolveVoice(h, args.voice), style = resolveStyle(h, args.style);
-      const result = await geminiAudioCall(text, styleInstruction(h.allStyles, style), voice, { ...h.apiOpts, signal, onProgress: (p) => progress(p.message) });
-      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, title: String(args.title || text.slice(0, 40)), voice, style, kind: "narration", sourceText: text }, args)), ...(result.notice ? { notice: result.notice } : {}) };
+      const voice = await resolveVoice(h, args.voice), style = resolveStyle(h, args.style);
+      await beforeSpeech(text, voice, ctx);
+      const result = await narrate(text, styleInstruction(h.allStyles, style), voice, { ...h.apiOpts, signal, onProgress: speechProgress(ctx) });
+      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, title: String(args.title || text.slice(0, 40)), voice, style, kind: "narration", sourceText: text, model: speechModel(providerOf(voice)) }, args)), ...(result.notice ? { notice: result.notice } : {}) };
     },
   },
   {
-    name: "create_podcast", label: "מפיק דו-שיח", description: "מפיק דו-שיח בשני קולות מתסריט שבו כל שורה מתחילה בשם הדובר ונקודתיים.",
-    parameters: obj({ script: str("התסריט המלא"), speaker_a: str("שם דובר ראשון, כפי שמופיע בתסריט"), voice_a: str("קול דובר ראשון"), speaker_b: str("שם דובר שני"), voice_b: str("קול דובר שני"), style: str("סגנון"), title: str("שם"), ...placement }, ["script", "speaker_a", "speaker_b", "voice_a", "voice_b"]),
-    run: async (args, { host, signal, progress }) => {
-      const h = host(); requireAccount(h);
-      const voices = [resolveVoice(h, args.voice_a), resolveVoice(h, args.voice_b)], style = resolveStyle(h, args.style || "podcast");
-      const result = await geminiPodcastAudioCall(String(args.script), styleInstruction(h.allStyles, style), [{ name: String(args.speaker_a), voice: voices[0] }, { name: String(args.speaker_b), voice: voices[1] }], { ...h.apiOpts, signal, onProgress: (p) => progress(p.message) });
-      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, title: String(args.title || "פודקאסט"), voice: voices.join(" / "), style, kind: "podcast", sourceText: String(args.script) }, args)), ...(result.notice ? { notice: result.notice } : {}) };
+    name: "create_podcast", label: "מפיק דו-שיח", description: "מפיק דו-שיח בשני קולות של אותו ספק. תן script מוכן שבו כל שורה מתחילה בשם הדובר ונקודתיים, או topic (ואם המשתמש ציין אורך, גם minutes) והתסריט ייכתב לבד. העדף topic כשאין תסריט. אפשר לשלב הנחיות קוליות בסוגריים מרובעים.",
+    parameters: obj({ topic: str("נושא ודגשים, במקום תסריט"), minutes: num("אורך בדקות, 1 עד 20. רק אם המשתמש ביקש"), script: str("תסריט מלא"), speaker_a: str("שם דובר ראשון, כפי שמופיע בתסריט"), voice_a: str("קול דובר ראשון"), speaker_b: str("שם דובר שני"), voice_b: str("קול דובר שני"), style: str("סגנון"), title: str("שם"), ...placement }, ["speaker_a", "speaker_b", "voice_a", "voice_b"]),
+    run: async (args, ctx) => {
+      const { host, signal, progress } = ctx, h = host(); requireAccount(h);
+      const voices = [await resolveVoice(h, args.voice_a), await resolveVoice(h, args.voice_b)], style = resolveStyle(h, args.style || "podcast");
+      const a = String(args.speaker_a).trim(), b = String(args.speaker_b).trim();
+      if (!args.script && !args.topic) throw new Error("חסר נושא או תסריט.");
+      if (!args.script) progress("כותב תסריט");
+      const script = String(args.script || await geminiTextCall(prompts.podcastScript(String(args.topic), a, b, podcastLength(args.minutes ? clampTo(args.minutes, 1, 20) : undefined)), { ...h.apiOpts, signal }));
+      await beforeSpeech(script, voices[0], ctx);
+      const result = await narrateDialogue(script, styleInstruction(h.allStyles, style), [{ name: a, voice: voices[0] }, { name: b, voice: voices[1] }], { ...h.apiOpts, signal, onProgress: speechProgress(ctx) });
+      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, title: String(args.title || (args.topic ? `פודקאסט: ${String(args.topic).slice(0, 40)}` : "פודקאסט")), voice: voices.join(" / "), style, kind: "podcast", sourceText: script, model: speechModel(providerOf(voices[0])) }, args)), ...(args.script ? {} : { script_opening: script.slice(0, 400) }), ...(result.notice ? { notice: result.notice } : {}) };
     },
   },
   {
-    name: "create_music", label: "יוצר מוזיקת רקע", description: "יוצר מוזיקת רקע אינסטרומנטלית. engine=mood מהיר, חינמי ולא תלוי במכסה. engine=gemini מלחין לפי brief. engine=lyria איכותי יותר ודורש מפתח בתשלום, השתמש בו רק אם המשתמש ביקש. בערוץ מוזיקה פעילה הנמכה אוטומטית בזמן דיבור.",
-    parameters: obj({ engine: str("מנוע", ["mood", "gemini", "lyria"]), mood: str("מצב רוח", MOODS.map((m) => m.id)), brief: str("תיאור המוזיקה, ל-gemini ול-lyria"), seconds: num("אורך בשניות. אם חסר: לאורך כל הפרויקט"), title: str("שם"), ...placement }),
+    name: "create_music", label: "יוצר מוזיקת רקע", description: "יוצר מוזיקת רקע אינסטרומנטלית. engine=mood מהיר, חינמי ולא תלוי במכסה. engine=gemini מלחין לפי brief. engine=lyria (Google) ו-engine=eleven (ElevenLabs) איכותיים יותר ועולים כסף, השתמש בהם רק אם המשתמש ביקש. בערוץ מוזיקה פעילה הנמכה אוטומטית בזמן דיבור.",
+    parameters: obj({ engine: str("מנוע", ["mood", "gemini", "lyria", "eleven"]), mood: str("מצב רוח", MOODS.map((m) => m.id)), brief: str("תיאור המוזיקה, לכל מנוע מלבד mood"), seconds: num("אורך בשניות. אם חסר: לאורך כל הפרויקט"), title: str("שם"), ...placement }),
     run: async (args, { host, signal, progress }) => {
       const h = host(), end = projectEnd(studio.getStudio().project), start = args.start === undefined ? 0 : clampTo(args.start, 0, 3600);
       const seconds = args.seconds ? clampTo(args.seconds, 8, 600) : end - start > 1 ? Math.min(600, Math.max(8, end - start + 1.5)) : 60;
@@ -172,11 +202,21 @@ export const builtInTools: AgentTool[] = [
     },
   },
   {
+    name: "create_sound", label: "יוצר אפקט קולי", description: "יוצר אפקט קולי לפי תיאור חופשי דרך ElevenLabs, שומר בספרייה ומוסיף לציר. עולה קרדיטים: השתמש רק כשאין צליל מתאים ב-add_sound_effect.",
+    parameters: obj({ description: str("תיאור הצליל, עדיף באנגלית"), seconds: num("אורך, 0.5 עד 30. בלי ערך האורך אוטומטי"), title: str("שם קצר בעברית"), start: num("זמן בציר") }, ["description", "title"]),
+    run: async (a, { host, signal }) => {
+      const h = host();
+      if (!h.apiOpts.elevenKey) throw new Error("אין מפתח ElevenLabs. אפשר להשתמש ב-add_sound_effect בלי מפתח.");
+      const blob = await elevenSound(String(a.description), a.seconds ? clampTo(a.seconds, 0.5, 30) : undefined, { ...h.apiOpts, signal }), { duration } = await decodeBlob(blob), saved = await h.addTrack({ blob, duration, title: String(a.title).slice(0, 60), voice: "אפקט קולי", style: "", kind: "audio" });
+      const clip = await studio.addAudio({ blob, name: saved.title, kind: "effect", origin: `track:${saved.id}` }, { start: a.start === undefined ? undefined : clampTo(a.start, 0, 3600) });
+      return { library_id: short(saved.id), clip_id: short(clip.id), clip: describeClip(clip) };
+    },
+  },
+  {
     name: "add_from_library", label: "מוסיף הקלטה מהספרייה", description: "מוסיף לציר הזמן הקלטה קיימת מהספרייה.",
     parameters: obj({ recording: str("מזהה או שם ההקלטה"), start: num("זמן בשניות"), track: trackArg }, ["recording"]),
     run: async ({ recording, start, track }, { host }) => {
-      const ref = String(recording), item = host().tracks.find((t) => t.id.startsWith(ref) || t.title === ref);
-      if (!item) throw new Error("ההקלטה לא נמצאה בספרייה.");
+      const item = findRecording(host().tracks, recording);
       const clip = await studio.addAudio({ blob: item.blob, name: item.title, kind: item.kind, origin: `track:${item.id}` }, { start: start === undefined ? undefined : clampTo(start, 0, 3600), trackId: track ? resolveTrack(track).id : undefined });
       return { clip_id: short(clip.id), clip: describeClip(clip) };
     },
@@ -292,6 +332,7 @@ export const builtInTools: AgentTool[] = [
       return { file: `${name}.${kind.extension}`, duration: round(buffer.duration), size_kb: Math.round(blob.size / 1024) };
     },
   },
+  { name: "split_by_silence", label: "מפצל לפי הפסקות", description: "מפצל קליפים באמצע כל הפסקה בדיבור, לעריכה משפט אחר משפט.", parameters: obj({ clips: clipsArg }), run: ({ clips }) => ({ cuts: studio.splitBySilence(clipIds(clips)), ...summary() }) },
   { name: "undo", label: "מבטל פעולה", description: "מבטל את פעולות העריכה האחרונות באולפן, או מחזיר אותן.", parameters: obj({ steps: num("כמה צעדים"), redo: bool("להחזיר במקום לבטל") }), run: ({ steps, redo }) => { let done = 0; for (let i = 0; i < clampTo(steps ?? 1, 1, 50); i++) { if (!(redo ? studio.redo() : studio.undo())) break; done++; } return { steps: done, ...summary() }; } },
   {
     name: "manage_project", label: "מנהל פרויקטים", description: "פרויקט חדש, פתיחה, שינוי שם, שכפול, רשימה או מחיקה (באישור המשתמש). הפרויקט הנוכחי נשמר תמיד.", parameters: obj({ action: str("פעולה", ["new", "open", "rename", "duplicate", "list", "delete"]), name: str("שם או מזהה") }, ["action"]),
@@ -310,7 +351,7 @@ export const builtInTools: AgentTool[] = [
       return { name: studio.getStudio().project.name, ...summary() };
     },
   },
-  { name: "rename_recording", label: "משנה שם הקלטה", description: "משנה שם של הקלטה בספרייה.", parameters: obj({ recording: str("מזהה או שם"), title: str("השם החדש") }, ["recording", "title"]), run: async ({ recording, title }, { host }) => { const item = host().tracks.find((t) => t.id.startsWith(String(recording)) || t.title === recording); if (!item) throw new Error("ההקלטה לא נמצאה."); await host().renameTrack(item.id, String(title)); return { ok: true }; } },
+  { name: "rename_recording", label: "משנה שם הקלטה", description: "משנה שם של הקלטה בספרייה.", parameters: obj({ recording: str("מזהה או שם"), title: str("השם החדש") }, ["recording", "title"]), run: async ({ recording, title }, { host }) => { const item = findRecording(host().tracks, recording); await host().renameTrack(item.id, String(title)); return { ok: true }; } },
   {
     name: "transcribe_clip", label: "מתמלל קליפ", description: "מתמלל דיבור מקליפ, למשל כדי להבין מה נאמר בהקלטה שהמשתמש העלה.", parameters: obj({ clip: str("מזהה הקליפ") }, ["clip"]),
     run: async ({ clip }, { host, signal }) => {
@@ -338,6 +379,7 @@ export const builtInTools: AgentTool[] = [
   },
   ...studioTools,
   ...siteTools,
+  ...moreTools,
 ];
 
 export async function runTool(tools: AgentTool[], name: string, args: unknown, ctx: ToolContext): Promise<unknown> {

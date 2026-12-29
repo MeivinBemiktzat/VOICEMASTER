@@ -502,6 +502,27 @@ export function removeSilence(ids: string[] = state.selection, minGap = 0.6, kee
   return before ? saved : 0;
 }
 
+/** מפצל קליפים באמצע כל הפסקה ארוכה, למשל כדי לערוך משפט משפט. מחזיר כמה חיתוכים נעשו. */
+export function splitBySilence(ids: string[] = state.selection, minGap = 0.45): number {
+  const cuts: Array<[string, number]> = [];
+  for (const clip of state.project.clips.filter((c) => ids.includes(c.id))) {
+    const source = state.sources.get(clip.sourceId);
+    if (!source) continue;
+    const slice = source.peaks.subarray(Math.floor(clip.offset * PEAK_RATE), Math.ceil((clip.offset + clip.length) * PEAK_RATE)), regions = activeRegions(slice, PEAK_RATE, { minGap: minGap * clip.speed, pad: 0, minLength: 0.05 });
+    regions.slice(1).forEach(([from], i) => cuts.push([clip.id, clip.start + (regions[i][1] + from) / 2 / clip.speed]));
+  }
+  if (!cuts.length) return 0;
+  let made: string[] = [];
+  commit("פיצול לפי הפסקות", (project) => {
+    // מהסוף להתחלה: החלק השמאלי שומר על המזהה, ולכן החיתוכים הבאים עדיין מוצאים אותו.
+    let next = project;
+    for (const [id, time] of [...cuts].sort((a, b) => b[1] - a[1])) { const result = edits.splitAt(next, time, [id]); next = result.project; made = [...made, ...result.right]; }
+    return next;
+  });
+  select([...new Set([...cuts.map(([id]) => id), ...made])]);
+  return made.length;
+}
+
 export function fitToProject(id: string, end?: number) {
   const clip = clipById(id), source = clip && state.sources.get(clip.sourceId);
   if (!clip || !source) throw new Error("הקליפ לא נמצא.");

@@ -37,6 +37,7 @@ const RISKY = /מחיק|מחק|למחוק|הסר[הת]|ניקוי|לנקות|ה�
 export function riskOf(el: HTMLElement, path: string): string | null {
   const name = nameOf(el);
   if (path === "/editor" && !el.closest("dialog, .menu")) return null;
+  if (path === "/phone" && /שמירה|העלאה|יצירה|החזרת|ניתוק|אישור/.test(name)) return name;
   return RISKY.test(name) || /text-danger/.test(el.className) || (el.matches('button[type="submit"], form button:not([type])') && ["/contact", "/updates"].includes(path)) ? name || "פעולה" : null;
 }
 
@@ -53,7 +54,8 @@ export function press(el: HTMLElement, approved: boolean, answer?: string): stri
   } finally { window.confirm = confirm; window.prompt = prompt; }
   return approved ? null : asked;
 }
-export function fill(el: HTMLElement, value: string) {
+export function fill(el: HTMLElement, value: string, path = "") {
+  if (path === "/contact") throw new Error("פנייה לניהול נכתבת רק בידי המשתמש. אם כבר כתב אותה בשיחה, שלח אותה כלשונה ב-send_to_management.");
   if (el instanceof HTMLSelectElement) {
     const option = [...el.options].find((o) => o.value === value || o.label.trim() === value.trim());
     if (!option) throw new Error(`אין אפשרות "${value}". הקיימות: ${[...el.options].map((o) => o.label).slice(0, 40).join(", ")}`);
