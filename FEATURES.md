@@ -109,7 +109,7 @@ React 18, TypeScript, Vite ו-Tailwind בצד הלקוח. פונקציות Verce
 - עמוד ציבורי חדש: שורה ב-`PUBLIC`, ותוכן ב-`src/pages/services/content.tsx`. כשמשנים תוכן מעדכנים את `updated`, שממנו נבנה `lastmod` במפת האתר.
 - נתיב עבודה חדש ב-`App.tsx` דורש גם שורה ב-`rewrites` שב-`vercel.json`. הבדיקות מוודאות זאת.
 - כתובת האתר מוגדרת במקום אחד: `SITE` ב-`src/lib/seo.ts`.
-- חיבור ל-Google Search Console: `docs/SEARCH_CONSOLE.md`.
+- חיבור ל-Google Search Console: `docs/search-console-guide.html`.
 
 ## מה נשמר איפה
 

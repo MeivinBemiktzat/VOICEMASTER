@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>חיבור מאסטר קול ל-Google Search Console</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#191b2c;--mute:#5a5e76;--line:#dcdfec;--brand:#4348d6;--soft:#eceefa;--ok:#1a7442;--warn:#8a5600;--warnbg:#fff4dc}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1019;--card:#181a27;--ink:#eef0fb;--mute:#a6abc4;--line:#2e3148;--brand:#9ba0ff;--soft:#222538;--ok:#73d69a;--warn:#ffd27a;--warnbg:#33290f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.75 Heebo,"Segoe UI",Arial,sans-serif}
+main{max-width:820px;margin:auto;padding:36px 20px 80px}h1{font-size:2rem;line-height:1.25;margin:0 0 10px}h2{font-size:1.45rem;margin:56px 0 6px;line-height:1.35}h3{font-size:1.08rem;margin:26px 0 4px}
+p{margin:8px 0}.lead{font-size:1.1rem;color:var(--mute)}a{color:var(--brand);font-weight:700;overflow-wrap:anywhere}span[dir],code{overflow-wrap:anywhere}ol,ul{padding-inline-start:26px}li{margin:9px 0}
+.n{display:inline-flex;width:38px;height:38px;border-radius:50%;background:var(--brand);color:var(--card);align-items:center;justify-content:center;font-weight:800;font-size:1.05rem;margin-inline-end:10px;vertical-align:middle}
+.copy{display:flex;gap:10px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0}.copy code{flex:1;direction:ltr;text-align:left;overflow-wrap:anywhere;user-select:all;font-size:.95rem}.copy button{font:inherit;font-size:.9rem;font-weight:700;border:0;border-radius:8px;background:var(--brand);color:var(--card);padding:5px 14px;cursor:pointer}
+.go{display:inline-block;background:var(--brand);color:var(--card);text-decoration:none;border-radius:10px;padding:9px 20px;margin:8px 0}
+.ok,.warn{border-radius:10px;padding:12px 16px;margin:14px 0;background:var(--card);border:1px solid var(--line);border-inline-start:5px solid var(--ok)}.warn{border-inline-start-color:var(--warn);background:var(--warnbg)}.ok b:first-child{color:var(--ok)}.warn b:first-child{color:var(--warn)}
+figure{margin:18px 0}figcaption{font-size:.88rem;color:var(--mute);margin-top:6px}
+.ui{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;font-size:.92rem;line-height:1.5}.bar{display:flex;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line);background:var(--soft)}.pad{padding:18px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}.box{border:1px solid var(--line);border-radius:10px;padding:14px}.in{border:1px solid var(--mute);border-radius:6px;padding:7px 11px;margin:10px 0;direction:ltr;text-align:left;font-family:monospace;font-size:.85rem;overflow-wrap:anywhere}
+.btn{display:inline-block;border-radius:6px;padding:5px 15px;background:#1a56c4;color:#fff;font-weight:700}.hit{outline:3px solid #e0483e;outline-offset:3px}.tagn{display:inline-flex;width:23px;height:23px;border-radius:50%;background:#e0483e;color:#fff;align-items:center;justify-content:center;font-size:.8rem;font-weight:800;margin-inline-start:7px}.dim{opacity:.5}.side{border-inline-end:1px solid var(--line);padding:12px;min-width:150px}.side div{padding:5px 9px;border-radius:7px}.row{display:flex}.row>.pad{flex:1;min-width:0}
+table{width:100%;border-collapse:collapse;font-size:.95rem;margin:14px 0}th,td{border-bottom:1px solid var(--line);padding:10px 8px;text-align:start;vertical-align:top}th{font-size:.85rem;color:var(--mute)}
+details{border-bottom:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-weight:700}.src{font-size:.88rem;color:var(--mute)}nav ol{columns:2;column-gap:30px}
+@media(max-width:600px){.two{grid-template-columns:1fr}.side{display:none}nav ol{columns:1}h1{font-size:1.65rem}}
+</style>
+</head>
+<body><main>
+<h1>חיבור מאסטר קול ל-Google Search Console</h1>
+<p class="lead">Search Console הוא הכלי של גוגל לבעלי אתרים. דרכו מודיעים לגוגל שהאתר קיים, רואים אילו עמודים נכנסו לחיפוש, ומקבלים התראה כשיש תקלה. השימוש בו ללא תשלום, והחיבור לוקח בערך רבע שעה.</p>
+<div class="warn"><b>לפני שמתחילים:</b> שום שלב במדריך הזה עדיין לא בוצע. האתר עצמו מוכן, אבל את החיבור אפשר לעשות רק מתוך חשבון ה-Google שלכם.</div>
+<h3>מה צריך להכין</h3>
+<ul>
+<li>חשבון Google. מומלץ להשתמש בחשבון קבוע, כי ההרשאה על האתר תהיה קשורה אליו.</li>
+<li>גישה לחשבון GitHub שבו נמצא המאגר <b dir="ltr">a0775564568-a11y/VOICEMASTER-2</b>. ממנו Vercel בונה את האתר החי.</li>
+<li>עדיף מחשב. בטלפון אפשר, אבל העלאת הקובץ פחות נוחה.</li>
+</ul>
+<nav aria-label="שלבים"><ol><li><a href="#s1">הוספת האתר</a></li><li><a href="#s2">הורדת קובץ האימות</a></li><li><a href="#s3">העלאת הקובץ לאתר</a></li><li><a href="#s4">אישור הבעלות</a></li><li><a href="#s5">שליחת מפת האתר</a></li><li><a href="#s6">בקשה להוספה לאינדקס</a></li><li><a href="#s7">בדיקת סריקה ואינדוקס</a></li><li><a href="#s8">מה עושים אחר כך</a></li></ol></nav>
+
+<h2 id="s1"><span class="n">1</span>הוספת האתר</h2>
+<a class="go" href="https://search.google.com/search-console/welcome" target="_blank" rel="noreferrer">פתיחת Search Console</a>
+<ol>
+<li>התחברו לחשבון Google. אם כבר יש לכם אתר אחר ב-Search Console, לחצו למעלה על שם האתר ובחרו <b>הוספת נכס</b>.</li>
+<li>יופיעו שתי אפשרויות. בחרו <b>קידומת URL</b> (באנגלית: <span dir="ltr">URL prefix</span>), <b>ולא</b> ״דומיין״.</li>
+<li>העתיקו את הכתובת הזאת לשדה, בדיוק כמו שהיא, ולחצו <b>המשך</b>:</li>
+</ol>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/</code><button>העתקה</button></div>
+<figure><div class="ui"><div class="bar"><b>Google Search Console</b></div><div class="pad"><p style="text-align:center;margin-top:0"><b>בחירת סוג הנכס</b></p><div class="two"><div class="box dim"><b>דומיין</b><div class="in">example.com</div><span>דורש אימות DNS</span></div><div class="box hit"><b>קידומת URL</b><span class="tagn">1</span><div class="in">https://voicemaster-studio.vercel.app/<span class="tagn">2</span></div><span class="btn">המשך</span><span class="tagn">3</span></div></div></div></div><figcaption>המחשה, לא צילום מסך. העיצוב אצלכם יכול להיות מעט שונה.</figcaption></figure>
+<p><b>למה לא ״דומיין״?</b> האפשרות הזאת דורשת להוסיף רשומה בהגדרות ה-DNS של הדומיין. הכתובת שלכם היא תת-דומיין של <span dir="ltr">vercel.app</span>, ששייך ל-Vercel, ולכן אין לכם גישה להגדרות האלה.</p>
+
+<h2 id="s2"><span class="n">2</span>הורדת קובץ האימות</h2>
+<p>גוגל רוצה לוודא שהאתר שלכם. היא תיתן לכם קובץ קטן, ואתם תשימו אותו באתר.</p>
+<ol><li>בחלון שנפתח מצאו את השיטה <b>קובץ HTML</b>. בדרך כלל היא הראשונה.</li><li>לחצו על <b>הורדת הקובץ</b>. יירד קובץ עם שם שדומה ל-<code dir="ltr">google1a2b3c4d5e6f.html</code>.</li><li><b>אל תשנו</b> את שם הקובץ ואל תפתחו אותו לעריכה.</li><li>השאירו את החלון של גוגל פתוח. תחזרו אליו בשלב 4.</li></ol>
+<figure><div class="ui"><div class="pad"><b style="font-size:1.05rem">אימות הבעלות</b><div class="box" style="margin-top:12px"><b>קובץ HTML</b><p>1. מורידים את הקובץ: <span class="btn hit">google1a2b…html</span><span class="tagn">1</span></p><p>2. מעלים אותו אל: <span dir="ltr">https://voicemaster-studio.vercel.app/</span></p><div style="text-align:end"><span class="btn dim">אימות</span> <span style="font-size:.85rem;color:var(--mute)">בשלב 4, לא עכשיו</span></div></div></div></div><figcaption>המחשה. שם הקובץ אצלכם יהיה אחר.</figcaption></figure>
+
+<h2 id="s3"><span class="n">3</span>העלאת הקובץ לאתר</h2>
+<p>הקובץ צריך להיות בתיקייה <code dir="ltr">public</code> של המאגר. כל מה שנמצא בה מופיע ישירות בכתובת האתר.</p>
+<a class="go" href="https://github.com/a0775564568-a11y/VOICEMASTER-2/upload/main/public" target="_blank" rel="noreferrer">פתיחת עמוד ההעלאה ב-GitHub</a>
+<ol><li>ודאו שאתם מחוברים ל-GitHub בחשבון <b dir="ltr">a0775564568-a11y</b>. בחשבון אחר ייתכן שיופיע עמוד ״404״ או בקשה ליצור עותק.</li><li>גררו את הקובץ שהורדתם אל המסגרת, או לחצו <b dir="ltr">choose your files</b>.</li><li>ודאו שמסומן <b dir="ltr">Commit directly to the main branch</b>.</li><li>לחצו על הכפתור הירוק <b dir="ltr">Commit changes</b>.</li><li>המתינו כשתי דקות. Vercel בונה את האתר מחדש לבד, ואין צורך להיכנס אליו.</li></ol>
+<figure><div class="ui" dir="ltr"><div class="bar"><b>VOICEMASTER-2</b> / <b>public</b></div><div class="pad"><div class="box hit" style="text-align:center;border-style:dashed;padding:24px">Drag files here to add them to your repository<br><span style="color:var(--brand)">or choose your files</span><span class="tagn" style="margin:0 7px">1</span></div><p>google1a2b3c4d5e6f.html</p><p>◉ Commit directly to the <b>main</b> branch<span class="tagn" style="margin:0 7px">2</span></p><span class="btn hit" style="background:#1f7a3a">Commit changes</span><span class="tagn" style="margin:0 7px">3</span></div></div><figcaption>המחשה של עמוד ההעלאה ב-GitHub.</figcaption></figure>
+<div class="ok"><b>איך יודעים שזה הצליח:</b> פתחו בדפדפן את כתובת האתר, ואחריה את שם הקובץ שלכם. לדוגמה: <span dir="ltr">https://voicemaster-studio.vercel.app/google1a2b3c4d5e6f.html</span>. צריכה להופיע שורה שמתחילה ב-<code dir="ltr">google-site-verification</code>. אם מופיע ״העמוד לא נמצא״, המתינו עוד דקה ורעננו.</div>
+<h3>דרך אחרת, אם אין לכם גישה למאגר</h3>
+<p>בחלון של גוגל פתחו את השיטה <b>תג HTML</b>, העתיקו את השורה כולה, ושלחו אותה בשיחה עם Claude בבקשה להוסיף אותה לאתר. הקוד הזה גלוי לכל מי שנכנס לאתר, ולכן אין בעיה לשלוח אותו. סיסמאות ומפתחות, לעומת זאת, לא שולחים בשום מקום.</p>
+<p>מי שיש לו גישה להגדרות הפרויקט ב-Vercel יכול גם להוסיף שם, תחת <span dir="ltr">Environment Variables</span>, משתנה בשם <code dir="ltr">GOOGLE_SITE_VERIFICATION</code>. הערך הוא רק מה שכתוב בתוך <code dir="ltr">content="…"</code>. אחרי השמירה צריך לפרוס את האתר מחדש.</p>
+
+<h2 id="s4"><span class="n">4</span>אישור הבעלות</h2>
+<ol><li>חזרו לחלון של גוגל ולחצו <b>אימות</b>.</li><li>אמורה להופיע הודעה שהבעלות אומתה. לחצו <b>מעבר לנכס</b>.</li></ol>
+<p>סגרתם את החלון? <a href="https://search.google.com/search-console/ownership?resource_id=https%3A%2F%2Fvoicemaster-studio.vercel.app%2F" target="_blank" rel="noreferrer">עמוד אימות הבעלות</a> מחזיר אתכם לאותו מקום.</p>
+<div class="warn"><b>אל תמחקו את הקובץ</b> מהמאגר גם אחרי האישור. גוגל בודקת מדי פעם שהוא עדיין שם, ובלעדיו תאבדו את הגישה.</div>
+
+<h2 id="s5"><span class="n">5</span>שליחת מפת האתר</h2>
+<p>מפת האתר היא רשימה של כל העמודים הציבוריים. היא כבר מוכנה, ומתעדכנת בכל בנייה של האתר. צריך רק לומר לגוגל איפה היא.</p>
+<a class="go" href="https://search.google.com/search-console/sitemaps?resource_id=https%3A%2F%2Fvoicemaster-studio.vercel.app%2F" target="_blank" rel="noreferrer">פתיחת עמוד מפות האתר</a>
+<ol><li>בשדה <b>הוספת Sitemap חדש</b> כבר מופיעה כתובת האתר. הוסיפו אחריה:</li></ol>
+<div class="copy"><code>sitemap.xml</code><button>העתקה</button></div>
+<ol start="2"><li>לחצו <b>שליחה</b>.</li><li>בטבלה למטה תופיע שורה חדשה עם סטטוס.</li></ol>
+<figure><div class="ui"><div class="row"><div class="side"><div>סקירה כללית</div><div>ביצועים</div><div>דפים</div><div class="hit">קובצי Sitemap</div></div><div class="pad"><b>הוספת Sitemap חדש</b><div class="in">https://voicemaster-studio.vercel.app/ <b class="hit">sitemap.xml</b></div><span class="btn">שליחה</span><table><tr><th>Sitemap</th><th>סטטוס</th><th>דפים שהתגלו</th></tr><tr><td dir="ltr" style="text-align:right">/sitemap.xml</td><td style="color:var(--ok);font-weight:700">הצלחה</td><td>10</td></tr></table></div></div></div><figcaption>המחשה של תוצאה תקינה: סטטוס ״הצלחה״ ו-10 דפים.</figcaption></figure>
+<div class="ok"><b>איך יודעים שזה הצליח:</b> הסטטוס הוא ״הצלחה״. אם כתוב ״לא ניתן לאחזור״, חזרו לבדוק אחרי שעות אחדות. אם זה נמשך יותר מיומיים, ראו את <a href="#fix">טבלת התקלות</a>.</div>
+
+<h2 id="s6"><span class="n">6</span>בקשה להוספה לאינדקס</h2>
+<p>גוגל תגיע לעמודים גם לבד, אבל לעמודים החשובים כדאי לבקש במפורש.</p>
+<ol><li>ב-Search Console יש למעלה שורת חיפוש עם הכיתוב <b>בדיקת כל כתובת URL</b>. הדביקו בה כתובת אחת ולחצו Enter.</li><li>באתר חדש תופיע ההודעה ״כתובת ה-URL לא נמצאת ב-Google״. זה צפוי.</li><li>לחצו <b>בדיקה של כתובת URL פעילה</b>, והמתינו כדקה. צריך להופיע שהכתובת זמינה לגוגל.</li><li>לחצו <b>בקשה להוספה לאינדקס</b>. הכפתור יכול להופיע גם בנוסח ״שליחת בקשה להוספה לאינדקס״.</li><li>חזרו על הפעולה לכל כתובת ברשימה, לפי הסדר:</li></ol>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/</code><button>העתקה</button></div>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/services/hebrew-narration</code><button>העתקה</button></div>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/services/text-to-speech</code><button>העתקה</button></div>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/services/ai-podcast</code><button>העתקה</button></div>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/services/transcription</code><button>העתקה</button></div>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/services/audio-studio</code><button>העתקה</button></div>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/services/background-music</code><button>העתקה</button></div>
+<div class="copy"><code>https://voicemaster-studio.vercel.app/services</code><button>העתקה</button></div>
+<figure><div class="ui"><div class="bar"><span class="in hit" style="flex:1;margin:0">https://voicemaster-studio.vercel.app/services/ai-podcast</span><span class="tagn">1</span></div><div class="pad"><b>כתובת ה-URL לא נמצאת ב-Google</b><p style="color:var(--mute)">העמוד עוד לא נוסף לאינדקס.</p><span class="btn">בדיקה של כתובת URL פעילה</span><span class="tagn">2</span> &nbsp; <span class="btn hit">בקשה להוספה לאינדקס</span><span class="tagn">3</span></div></div><figcaption>המחשה של בדיקת כתובת.</figcaption></figure>
+<div class="warn"><b>יש מכסה יומית לבקשות.</b> אם קיבלתם הודעה על חריגה, המשיכו מחר. בקשה חוזרת לאותה כתובת אינה מזרזת את התהליך.</div>
+
+<h2 id="s7"><span class="n">7</span>בדיקת סריקה ואינדוקס</h2>
+<p>לפי גוגל, הסריקה יכולה לקחת בין כמה ימים לכמה שבועות. חזרו לבדוק אחרי שבוע.</p>
+<ul>
+<li><a href="https://search.google.com/search-console/index?resource_id=https%3A%2F%2Fvoicemaster-studio.vercel.app%2F" target="_blank" rel="noreferrer">דוח הדפים</a>: כמה עמודים נוספו לאינדקס, ולמה אחרים לא.</li>
+<li><a href="https://www.google.com/search?q=site%3Avoicemaster-studio.vercel.app" target="_blank" rel="noreferrer">חיפוש <span dir="ltr">site:</span> בגוגל</a>: בדיקה מהירה של העמודים שכבר מופיעים.</li>
+<li><a href="https://search.google.com/search-console/performance/search-analytics?resource_id=https%3A%2F%2Fvoicemaster-studio.vercel.app%2F" target="_blank" rel="noreferrer">דוח הביצועים</a>: באילו חיפושים הופעתם, וכמה לחצו.</li>
+<li><a href="https://search.google.com/test/rich-results?url=https%3A%2F%2Fvoicemaster-studio.vercel.app%2F" target="_blank" rel="noreferrer">בדיקת הנתונים המובנים</a>, ו<a href="https://pagespeed.web.dev/analysis?url=https%3A%2F%2Fvoicemaster-studio.vercel.app%2F" target="_blank" rel="noreferrer">בדיקת המהירות</a>.</li>
+</ul>
+<h3>מצבים תקינים שאין צורך לתקן</h3>
+<p>עמודי עבודה כמו <span dir="ltr">/narration</span>, <span dir="ltr">/settings</span> ו-<span dir="ltr">/admin</span> מסומנים בכוונה ״לא לאינדקס״ (noindex). הם כלים או עמודים אישיים, ואין בהם תוכן למחפשים. אם הדוח מציג אותם כ״מסומנת בתג noindex״, הכול כשורה.</p>
+<h3 id="fix">מה עושים כשמשהו לא תקין</h3>
+<table>
+<tr><th>מה כתוב</th><th>מה זה אומר</th><th>מה עושים</th></tr>
+<tr><td>האימות נכשל</td><td>גוגל לא מצאה את הקובץ</td><td>פותחים את כתובת הקובץ בדפדפן, כמו בסוף שלב 3. אם היא לא נפתחת, בודקים שהקובץ נמצא בתוך <code dir="ltr">public</code> ושהשם לא השתנה.</td></tr>
+<tr><td>לא ניתן לאחזר את ה-Sitemap</td><td>לפעמים עיכוב זמני אצל גוגל</td><td>פותחים את <a href="https://voicemaster-studio.vercel.app/sitemap.xml" target="_blank" rel="noreferrer">מפת האתר</a>. אם היא נפתחת, ממתינים יומיים ושולחים שוב.</td></tr>
+<tr><td>נסרק או התגלה, ועדיין לא באינדקס</td><td>גוגל מכירה את העמוד ועוד לא החליטה להציג אותו</td><td>ממתינים כמה שבועות. מה שעוזר הוא קישורים מאתרים אחרים ותוכן מועיל, ולא בקשות חוזרות.</td></tr>
+<tr><td>נחסם בגלל גישה אסורה (403)</td><td>הגנה של Vercel חסמה את הבקשה</td><td>ראו את הסעיף הבא.</td></tr>
+<tr><td>שגיאת שרת (5xx)</td><td>האתר לא הגיב בזמן הסריקה</td><td>בודקים שהאתר נפתח, ומריצים שוב בדיקה של כתובת פעילה.</td></tr>
+</table>
+<p>אחרי תיקון פותחים את השורה בדוח ולוחצים <b>אימות התיקון</b>. לפי גוגל, הבדיקה נמשכת בדרך כלל עד כשבועיים.</p>
+<h3>הגדרות Vercel שכדאי לבדוק פעם אחת</h3>
+<p>את זה עושים בחשבון Vercel שבו נמצא האתר החי. פתחו את <a href="https://vercel.com/dashboard" target="_blank" rel="noreferrer">לוח הבקרה של Vercel</a> ובחרו את הפרויקט של האתר.</p>
+<ul>
+<li><b dir="ltr">Firewall</b>: אם <span dir="ltr">Attack Mode</span> פעיל בלי סיבה, כבו אותו דרך תפריט שלוש הנקודות. לפי Vercel, המצב הזה וגם <span dir="ltr">Bot Protection</span> אינם חוסמים את Googlebot, אבל הם יכולים להפריע למבקרים ולכלי בדיקה אחרים.</li>
+<li><b dir="ltr">Settings → Deployment Protection</b>: ודאו שהכתובת הראשית פתוחה לכולם, בלי דרישת התחברות.</li>
+<li>כתובות תצוגה מקדימה של Vercel מסומנות אוטומטית ״לא לאינדקס״. שולחים לגוגל רק את הכתובת הראשית שבמדריך.</li>
+</ul>
+
+<h2 id="s8"><span class="n">8</span>מה עושים אחר כך</h2>
+<p>החיבור לגוגל מאפשר לאתר להופיע. המקום בתוצאות תלוי בתחרות, באיכות התוכן ובקישורים, ואף אחד לא יכול להבטיח אותו. אלה הצעדים שמשפיעים ביותר:</p>
+<ol>
+<li><b>דומיין משלכם.</b> כתובת כמו <span dir="ltr">name.co.il</span> קלה לזכור ונשארת שלכם גם אם תעברו מ-Vercel. עדיף לעשות זאת מוקדם, כי בשינוי כתובת צריך להוסיף נכס חדש ב-Search Console. אם תקנו דומיין, בקשו לעדכן את הכתובת בקוד לפני החיבור.</li>
+<li><b>קישורים אמיתיים.</b> הוסיפו קישור לאתר בחתימה ובפרופילים שלכם בפורומים שבהם אתם פעילים, ובמקומות שבהם שואלים על קריינות. אל תקנו קישורים, כי זה מנוגד לכללים של גוגל.</li>
+<li><b>תוכן נוסף.</b> כשמשתמשים שואלים שוב ושוב אותה שאלה, היא נושא טוב לעמוד חדש.</li>
+<li><b>בדיקה פעם בחודש.</b> בדוח הביצועים רואים אילו חיפושים מביאים אנשים. לפיהם מחליטים מה להרחיב.</li>
+</ol>
+<h3>רשימת סיום</h3>
+<ul style="list-style:none;padding:0"><li><label><input type="checkbox"> הנכס נוסף עם הכתובת המלאה</label></li><li><label><input type="checkbox"> קובץ האימות נפתח בדפדפן</label></li><li><label><input type="checkbox"> הבעלות אומתה</label></li><li><label><input type="checkbox"> מפת האתר בסטטוס ״הצלחה״</label></li><li><label><input type="checkbox"> נשלחו בקשות לשמונה העמודים</label></li><li><label><input type="checkbox"> תזכורת לבדוק את דוח הדפים בעוד שבוע</label></li></ul>
+<h3>מקורות</h3>
+<p class="src">השלבים נכתבו לפי עמודי העזרה של גוגל ושל Vercel, כפי שנקראו ב-29 בדצמבר 2026. שמות הכפתורים בממשק עשויים להיות שונים במעט: <a href="https://support.google.com/webmasters/answer/34592?hl=iw">הוספת נכס</a>, <a href="https://support.google.com/webmasters/answer/9008080?hl=iw">אימות בעלות</a>, <a href="https://support.google.com/webmasters/answer/7451001?hl=iw">מפות אתר</a>, <a href="https://support.google.com/webmasters/answer/9012289?hl=iw">בדיקת כתובת</a>, <a href="https://support.google.com/webmasters/answer/7440203?hl=iw">דוח הדפים</a>, <a href="https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl">בקשת סריקה</a>, <a href="https://vercel.com/docs/attack-challenge-mode">Attack Mode</a>, <a href="https://vercel.com/docs/bot-management">הגנת בוטים</a>.</p>
+</main>
+<script>document.querySelectorAll(".copy button").forEach(b=>b.onclick=async()=>{const c=b.previousElementSibling;try{await navigator.clipboard.writeText(c.textContent);b.textContent="הועתק"}catch{const r=document.createRange();r.selectNodeContents(c);getSelection().removeAllRanges();getSelection().addRange(r);b.textContent="סומן, העתיקו"}setTimeout(()=>b.textContent="העתקה",1800)})</script>
+</body></html>
