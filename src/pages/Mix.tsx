@@ -18,7 +18,7 @@ import { formatTime, PageHeader, Working } from "../components/ui";
 const SAVED = "voicemaster_mix", PREVIEW = 30, ONLY: SoundCategory[] = ["music", "jingles", "ambience", "nature"];
 const startSettings = (): MixSettings => { try { const v = JSON.parse(localStorage.getItem(SAVED) || "{}"); return Object.fromEntries(Object.entries(MIX_DEFAULTS).map(([k, d]) => [k, typeof v[k] === typeof d ? v[k] : d])) as unknown as MixSettings; } catch { return MIX_DEFAULTS; } };
 function Range({ label, hint, value, min, max, step, show, onChange }: { label: string; hint?: string; value: number; min: number; max: number; step: number; show: string; onChange: (v: number) => void }) {
-  return <label className="block"><span className="flex items-baseline justify-between text-sm"><b className="font-medium text-ink">{label}</b><span className="tabular-nums text-mute">{show}</span></span><input type="range" className="mt-1.5 w-full accent-brand" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={show} onChange={(e) => onChange(Number(e.target.value))} />{hint && <span className="text-xs text-mute">{hint}</span>}</label>;
+  return <label className="block"><span className="flex items-baseline justify-between text-sm"><b className="font-medium text-ink">{label}</b><bdi className="tabular-nums text-mute" dir={/[A-Za-z]/.test(show) ? "ltr" : undefined}>{show}</bdi></span><input type="range" className="mt-1.5 w-full accent-brand" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={show} onChange={(e) => onChange(Number(e.target.value))} />{hint && <span className="text-xs text-mute">{hint}</span>}</label>;
 }
 const sec = (v: number) => `${v.toFixed(v < 10 && v % 1 ? 2 : 0)} שנ׳`;
 

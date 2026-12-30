@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Loader2, ThumbsDown, ThumbsUp } from "lucide-react";
 import { Link } from "react-router-dom";
 import { FEEDBACK_REASONS, savedFeedback, sendFeedback, type FeedbackInput, type FeedbackValue } from "../lib/feedback";
@@ -23,8 +23,9 @@ export function useFeedback(context: Omit<FeedbackInput, "value" | "reasons" | "
     setReasons([]);
     if (await send(next)) setOpen(true);
   };
+  const reveal = useCallback((el: HTMLFormElement | null) => el?.scrollIntoView({ block: "nearest" }), []);
   const form = open && value ? (
-    <form className="max-w-lg space-y-3 rounded-2xl border border-line bg-surface p-3.5" data-testid="feedback-form" onSubmit={(e) => { e.preventDefault(); void send(value, { reasons, note: note.trim() || undefined }).then((ok) => { if (ok) { setOpen(false); toast("תודה, המשוב נשמר", "success"); } }); }}>
+    <form className="max-w-lg space-y-3 rounded-2xl border border-line bg-surface p-3.5" data-testid="feedback-form" ref={reveal} onSubmit={(e) => { e.preventDefault(); void send(value, { reasons, note: note.trim() || undefined }).then((ok) => { if (ok) { setOpen(false); toast("תודה, המשוב נשמר", "success"); } }); }}>
       <p className="text-sm font-bold text-ink">{value === "up" ? "מה היה טוב?" : "מה לא היה טוב?"} <span className="font-normal text-mute">לא חובה</span></p>
       {value === "down" && <div className="flex flex-wrap gap-1.5">{FEEDBACK_REASONS.map((r) => <button key={r} type="button" aria-pressed={reasons.includes(r)} onClick={() => setReasons((v) => (v.includes(r) ? v.filter((x) => x !== r) : [...v, r]))} className={`rounded-md px-2.5 py-1.5 text-xs font-medium ${reasons.includes(r) ? "bg-brand text-onbrand" : "bg-soft text-ink hover:bg-line"}`}>{r}</button>)}</div>}
       <textarea className="field resize-y" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} aria-label="הסבר למשוב" placeholder="הסבר במילים שלך" />

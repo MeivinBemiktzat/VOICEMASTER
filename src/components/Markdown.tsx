@@ -14,7 +14,7 @@ export function safeHref(href = ""): string | null {
 function Code({ children }: { children?: ReactNode }) {
   const box = useRef<HTMLPreElement>(null), [done, setDone] = useState(false);
   const copy = async () => { try { await navigator.clipboard.writeText(box.current?.innerText.trimEnd() ?? ""); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* ההעתקה חסומה בדפדפן */ } };
-  return <div className="relative"><button type="button" className="btn-icon absolute end-1.5 top-1.5 !size-8 bg-surface" onClick={() => void copy()} title="העתקה" aria-label="העתקת הקוד">{done ? <Check size={14} className="text-ok" /> : <Copy size={14} />}</button><pre ref={box} dir="auto" className="scroll-thin overflow-x-auto rounded-xl border border-line bg-soft/80 p-3.5 pe-12 text-[13px] leading-6">{children}</pre></div>;
+  return <div className="flex items-start gap-1 rounded-xl border border-line bg-soft/80 p-1.5"><pre ref={box} dir="auto" className="scroll-thin min-w-0 flex-1 overflow-x-auto p-2 text-[13px] leading-6">{children}</pre><button type="button" className="btn-icon !size-8 shrink-0" onClick={() => void copy()} title="העתקה" aria-label="העתקת הקוד">{done ? <Check size={14} className="text-ok" /> : <Copy size={14} />}</button></div>;
 }
 const heading = (level: number) => function Heading({ children }: { children?: ReactNode }) { return <p role="heading" aria-level={Math.min(6, level + 2)} dir="auto" className={level === 1 ? "font-display text-xl" : level === 2 ? "text-lg font-bold" : "font-bold"}>{directed(children)}</p>; };
 const components: Components = {

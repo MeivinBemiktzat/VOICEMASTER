@@ -10,7 +10,9 @@ import { openInStudio } from "../lib/studio/store";
 import { downloadBlob } from "../lib/studio/exporter";
 import { isElevenVoice, knownVoiceName } from "../lib/elevenlabs";
 import { providerOf } from "../lib/speech";
-import { Captions } from "./Captions";
+import { Captions, hasSpeakers } from "./Captions";
+import { captionsToSrt } from "../lib/audio/captions";
+import { isDesigned } from "../lib/designedVoices";
 import { designedName } from "../lib/designedVoices";
 import AudioPlayer from "./AudioPlayer";
 import { Menu, formatTime } from "./ui";
@@ -55,7 +57,8 @@ export default function TrackCard({ track, captions = true }: { track: Track; ca
         <Menu align="end" button={(p) => <button className="btn-icon" {...p} title="פעולות נוספות" aria-label={`פעולות נוספות עבור ${track.title}`}><MoreVertical size={17} /></button>}>
           <button className="menu-item" onClick={() => navigate(`/phone?track=${track.id}`)}><PhoneOutgoing size={16} />שליחה למערכת הטלפונית</button>
           <button className="menu-item" onClick={() => navigate(`/tools?track=${track.id}`)}><CaptionsIcon size={16} />תמלול ועיבוד</button>
-          {track.kind === "narration" && track.sourceText && <button className="menu-item" onClick={() => { store.setDraftText(track.sourceText!); store.setStyle(track.style); if (providerOf(track.voice) === "gemini" ? voiceCatalog.some((v) => v.id === track.voice) : store.elevenKey) store.setVoice(track.voice); navigate("/narration"); }}><RotateCcw size={16} />עריכת הטקסט והפקה מחדש</button>}
+          {track.timing?.length && track.sourceText ? <button className="menu-item" onClick={() => downloadBlob(new Blob(["\uFEFF", captionsToSrt(track.sourceText!, track.timing!, track.duration ?? 0, hasSpeakers(track))], { type: "application/x-subrip;charset=utf-8" }), `${track.title}.srt`)}><FileText size={16} />הורדת כתוביות (SRT)</button> : null}
+          {track.kind === "narration" && track.sourceText && <button className="menu-item" onClick={() => { store.setDraftText(track.sourceText!); store.setStyle(track.style); if (providerOf(track.voice) === "gemini" ? voiceCatalog.some((v) => v.id === track.voice) || isDesigned(track.voice) : store.elevenKey) store.setVoice(track.voice); navigate("/narration"); }}><RotateCcw size={16} />עריכת הטקסט והפקה מחדש</button>}
         </Menu>
         <button className="btn-icon hover:!text-danger" onClick={() => { if (window.confirm(`למחוק את "${track.title}" מהספרייה?`)) void attempt(() => store.removeTrack(track.id)); }} title="מחיקה" aria-label="מחיקה"><Trash2 size={17} /></button>
       </div>

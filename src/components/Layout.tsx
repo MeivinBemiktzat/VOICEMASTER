@@ -63,7 +63,7 @@ export default function Layout() {
   };
   const navItem = ({ to, label, icon: Icon }: Item) => (
     <NavLink key={to} to={to} data-guide={`nav.${to.slice(1)}`} data-tip={slim ? label : undefined} aria-label={label}
-      className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${slim ? "justify-center" : ""} ${isActive ? "bg-brand/15 text-brand" : "text-mute hover:bg-soft hover:text-ink"}`}>
+      className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${slim ? "justify-center" : ""} ${isActive ? "bg-brand/15 text-brand" : "text-mute hover:bg-soft hover:text-ink"}`}>
       <Icon size={19} className="shrink-0" />{!slim && label}
     </NavLink>
   );
@@ -99,10 +99,11 @@ export default function Layout() {
           <Bot size={19} className="shrink-0" />{!slim && "הסוכן האישי"}
         </NavLink>
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
-          <nav className="space-y-1" aria-label="כלי העבודה">{[...WORK, ...EXTRA].map(navItem)}</nav>
-          <nav className="mt-4 space-y-1 border-t border-line pt-4" aria-label="מידע">{MORE.map(navItem)}</nav>
+          <nav className="space-y-0.5" aria-label="כלי העבודה">{[...WORK, ...EXTRA].map(navItem)}</nav>
+          <nav className="mt-2 space-y-0.5 border-t border-line pt-2" aria-label="מידע">{MORE.map(navItem)}</nav>
         </div>
-        {!studio && <button type="button" className={`mb-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold text-mute hover:bg-soft hover:text-ink ${slim ? "justify-center" : ""}`} aria-expanded={!slim} data-guide="nav.collapse" data-tip={slim ? "הרחבת הסרגל" : undefined} aria-label={slim ? "הרחבת הסרגל" : "קיפול הסרגל"} onClick={() => setWorkPrefs({ sideCollapsed: !slim })}>{slim ? <PanelRightOpen size={19} className="shrink-0" /> : <><PanelRightClose size={19} className="shrink-0" />קיפול הסרגל</>}</button>}
+        <div className="mb-1.5 border-t border-line" />
+        {!studio && <button type="button" className={`mb-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-bold text-mute hover:bg-soft hover:text-ink ${slim ? "justify-center" : ""}`} aria-expanded={!slim} data-guide="nav.collapse" data-tip={slim ? "הרחבת הסרגל" : undefined} aria-label={slim ? "הרחבת הסרגל" : "קיפול הסרגל"} onClick={() => setWorkPrefs({ sideCollapsed: !slim })}>{slim ? <PanelRightOpen size={19} className="shrink-0" /> : <><PanelRightClose size={19} className="shrink-0" />קיפול הסרגל</>}</button>}
         <div className={slim ? "flex justify-center py-1" : ""}><NoticeBell up compact={slim} /></div>
         <Menu up button={(p) => (
           <button {...p} data-guide="nav.account" className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-start hover:bg-soft ${slim ? "justify-center" : ""}`} aria-label="חשבון והגדרות">

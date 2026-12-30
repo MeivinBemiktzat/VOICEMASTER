@@ -18,8 +18,8 @@ import VoicePicker from "../components/VoicePicker";
 import { Empty, PageHeader, Working } from "../components/ui";
 
 const MUSIC: SoundCategory[] = ["music", "jingles", "ambience", "nature"];
-const COLORS = ["--brand", "--ok", "--sun", "--danger", "--mute"];
-const colorOf = (story: StoryData, id: string) => `rgb(var(${COLORS[Math.max(0, story.characters.findIndex((c) => c.id === id)) % COLORS.length]}))`;
+const COLORS = ["rgb(var(--brand))", "rgb(var(--ok))", "#e0a32e", "rgb(var(--danger))", "#4aa8d8", "rgb(var(--mute))"];
+const colorOf = (story: StoryData, id: string) => COLORS[Math.max(0, story.characters.findIndex((c) => c.id === id)) % COLORS.length];
 const IDEAS = ["ילד מוצא מפתח ישן בחצר, ואף אחד לא יודע מה הוא פותח", "סנדלר עני שמתקן נעליים בחינם, ויום אחד הכול משתנה", "שני אחים מתחרים מי יעזור יותר, בלי שהשני ידע", "הרכבת נעצרת באמצע המדבר, והנוסעים צריכים לשתף פעולה"];
 const TWISTS = ["הוסף תפנית מפתיעה לקראת הסוף", "הוסף דמות מצחיקה", "חזק את המתח באמצע", "קצר ברבע בלי לפגוע בעלילה", "הוסף צלילים שמתאימים לסצנות", "סיים במסר ברור"];
 

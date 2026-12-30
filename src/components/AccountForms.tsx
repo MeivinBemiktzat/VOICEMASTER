@@ -20,7 +20,7 @@ function Secret({ id, label, value, onChange, auto }: { id: string; label: strin
 export default function AccountForms() {
   const { account, saveDetails, changePassword, endOtherSessions, user } = useAuth(), toast = useToast();
   const [data, setData] = useState<Account | null>(null), [error, setError] = useState(""), [form, setForm] = useState<Details>({}), [busy, setBusy] = useState(""), [current, setCurrent] = useState(""), [next, setNext] = useState(""), [again, setAgain] = useState(""), [passError, setPassError] = useState(""), [reauth, setReauth] = useState(false);
-  const load = useCallback(() => account().then((d) => { setData(d); setForm(d.details); setError(""); }, (e) => setError(message(e))), [account]);
+  const load = useCallback(() => account().then((d) => { setData(d); setForm(d.details ?? {}); setError(""); }, (e) => setError(message(e))), [account]);
   useEffect(() => { void load(); }, [load, user?.userId]);
   if (error) return <Section title="פרטים אישיים"><p role="alert" className="text-sm text-danger">{error}</p><button className="btn btn-quiet mt-3" onClick={() => void load()}>ניסיון נוסף</button></Section>;
   if (!data) return <div className="card flex justify-center py-8"><Loader2 className="animate-spin text-brand" /></div>;
