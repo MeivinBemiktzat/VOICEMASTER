@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { authenticatedUserId, readCookie, seal, sendFailure, StorageError, unseal } from "./_lib/storage.js";
+import { requireUser, readCookie, seal, sendFailure, StorageError, unseal } from "./_lib/storage.js";
 import { authCookie, signInWithGoogle } from "./_lib/accounts.js";
 import { authorizeUrl, CLOUD_SCOPE, exchangeCode, googleConfigured, newState, redirectUri, safePath, type OAuthState, type Purpose } from "./_lib/googleOAuth.js";
 import { advance, ProvisionError, readState } from "./_lib/googleKeys.js";
@@ -22,7 +22,9 @@ async function callback(req: VercelRequest, res: VercelResponse) {
       res.setHeader("Set-Cookie", [clear, cookie(TOKEN_COOKIE, seal({ token: accessToken }, TOKEN_SECONDS), TOKEN_SECONDS)]);
       return back(res, page, "keys");
     }
-    const profile = await signInWithGoogle(identity, saved.purpose === "link" ? authenticatedUserId(req) : null);
+    const current = saved.purpose === "link" ? await requireUser(req).catch((error) => { if (error instanceof StorageError) throw error; return null; }) : null;
+    if (saved.purpose === "link" && !current) return back(res, "/login", "expired");
+    const profile = await signInWithGoogle(identity, current?.userId ?? null);
     if (profile === "linked_elsewhere") return back(res, page, "linked_elsewhere");
     res.setHeader("Set-Cookie", [clear, authCookie(profile.userId)]);
     return back(res, saved.purpose === "link" ? page : saved.from, saved.purpose === "link" ? "linked" : "ok");
@@ -59,7 +61,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!googleConfigured()) return action === "start" ? back(res, "/login", "not_configured") : res.status(503).json({ code: "not_configured" });
     if (req.method === "GET" && action === "start") {
       const purpose: Purpose = req.query.purpose === "keys" || req.query.purpose === "link" ? req.query.purpose : "login";
-      if (purpose === "link" && !authenticatedUserId(req)) return back(res, "/login", "expired");
+      if (purpose === "link" && !await requireUser(req).catch(() => null)) return back(res, "/login", "expired");
       const state = newState(purpose, safePath(req.query.from), req);
       res.setHeader("Set-Cookie", cookie(STATE_COOKIE, seal(state, 600), 600));
       return res.redirect(302, authorizeUrl(state, redirectUri(req)));

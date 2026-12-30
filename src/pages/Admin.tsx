@@ -6,6 +6,8 @@ import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
 import AdminPodcasts from "../components/AdminPodcasts";
 import AdminUsers, { type AdminUser, type Role, type RoleChange } from "../components/AdminUsers";
+import AdminFeedback from "../components/AdminFeedback";
+import type { AccessAction, AccessChange } from "../components/AdminAccess";
 import AdminStats from "../components/AdminStats";
 import RichEditor from "../components/RichEditor";
 import { Empty, PageHeader } from "../components/ui";
@@ -23,7 +25,7 @@ const when = (value: string) => new Date(value).toLocaleString("he-IL", { dateSt
 
 export default function Admin() {
   const { user, loading } = useAuth(), toast = useToast(), { allStyles } = useAppStore();
-  const [users, setUsers] = useState<AdminUser[]>([]), [contacts, setContacts] = useState<Contact[]>([]), [stats, setStats] = useState<Stats>({}), [ready, setReady] = useState(false), [audit, setAudit] = useState<RoleChange[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]), [contacts, setContacts] = useState<Contact[]>([]), [stats, setStats] = useState<Stats>({}), [ready, setReady] = useState(false), [actions, setActions] = useState<AccessAction[]>([]), [audit, setAudit] = useState<RoleChange[]>([]);
   const [replies, setReplies] = useState<Record<string, string>>({}), [busy, setBusy] = useState<string | null>(null), [title, setTitle] = useState(""), [body, setBody] = useState("");
   const [params, setParams] = useSearchParams(), tab = params.get("tab") ?? "usage", waiting = contacts.filter((c) => !c.adminReply).length;
   const admin = user?.role === "admin";
@@ -33,13 +35,14 @@ export default function Admin() {
     try { await task(); } catch (error) { toast(error instanceof Error ? error.message : "שגיאה"); } finally { setBusy(null); }
   }, [toast]);
   const load = useCallback(() => act("load", async () => {
-    try { const [main, inbox] = await Promise.all([request("/api/admin"), request("/api/contact")]); setUsers(main.users || []); setAudit(main.audit || []); setStats(main.stats || {}); setContacts(inbox.contacts || []); }
+    try { const [main, inbox] = await Promise.all([request("/api/admin"), request("/api/contact")]); setUsers(main.users || []); setAudit(main.audit || []); setActions(main.actions || []); setStats(main.stats || {}); setContacts(inbox.contacts || []); }
     finally { setReady(true); }
   }), [act]);
   useEffect(() => { if (!loading && admin) void load(); }, [loading, admin, load]);
 
   const publish = (e: FormEvent) => { e.preventDefault(); if (!title.trim() || !body.trim()) return toast("הזינו כותרת ותוכן"); void act("publish", async () => { await request("/api/updates", "POST", { title: title.trim(), body: body.trim() }); setTitle(""); setBody(""); toast("העדכון פורסם", "success"); }); };
   const setRole = (u: AdminUser, role: Role) => act(u.userId, async () => { await request("/api/admin", "PATCH", { userId: u.userId, role }); setUsers((v) => v.map((x) => (x.userId === u.userId ? { ...x, role } : x))); setAudit((v) => [{ at: new Date().toISOString(), by: user!.username, user: u.username, from: u.role, to: role }, ...v]); toast(`ההרשאה של ${u.username} עודכנה: ${role === "admin" ? "מנהל" : "משתמש רגיל"}`, "success"); });
+  const setAccess = (u: AdminUser, access: AccessChange) => act(u.userId, async () => { const d = await request("/api/admin", "PATCH", { userId: u.userId, access }); setUsers((v) => v.map((x) => (x.userId === u.userId ? { ...x, access: d.access } : x))); setActions((v) => [d.entry, ...v]); toast(access.on ? "ההגבלה הוחלה" : "ההגבלה הוסרה", "success"); });
   const removeContact = (x: Contact) => { if (window.confirm("למחוק את הפנייה?")) void act(x.id, async () => { await request("/api/contact", "DELETE", { id: x.id }); setContacts((v) => v.filter((y) => y.id !== x.id)); }); };
   const reply = (x: Contact, text: string) => act(x.id, async () => { const d = await request("/api/contact", "PATCH", { id: x.id, reply: text }); setContacts((v) => v.map((y) => (y.id === x.id ? d.contact : y))); toast("התשובה נשמרה", "success"); });
 
@@ -50,13 +53,14 @@ export default function Admin() {
     <>
       <PageHeader title="ממשק ניהול" actions={<button onClick={() => void load()} disabled={busy === "load"} className="btn btn-outline"><RefreshCw size={16} className={busy === "load" ? "animate-spin" : ""} />רענון</button>} />
       <dl className="card mb-6 grid grid-cols-2 gap-y-5 sm:grid-cols-4">{figures.map(([label, value]) => <div key={label}><dt className="text-xs font-bold text-mute">{label}</dt><dd className="mt-1 text-2xl font-bold tabular-nums text-ink">{Number(value).toLocaleString("he-IL")}</dd></div>)}</dl>
-      <div className="segmented scroll-thin mb-6 max-w-full overflow-x-auto" role="tablist" aria-label="ממשק הניהול">{[["usage", "נתונים"], ["users", "משתמשים"], ["podcasts", "פודקאסטים"], ["contacts", waiting ? `פניות (${waiting})` : "פניות"], ["updates", "עדכונים"]].map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} aria-pressed={tab === id} className="whitespace-nowrap" onClick={() => setParams({ tab: id }, { replace: true })}>{label}</button>)}</div>
+      <div className="segmented scroll-thin mb-6 max-w-full overflow-x-auto" role="tablist" aria-label="ממשק הניהול">{[["usage", "נתונים"], ["users", "משתמשים"], ["podcasts", "פודקאסטים"], ["feedback", "משובים"], ["contacts", waiting ? `פניות (${waiting})` : "פניות"], ["updates", "עדכונים"]].map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} aria-pressed={tab === id} className="whitespace-nowrap" onClick={() => setParams({ tab: id }, { replace: true })}>{label}</button>)}</div>
       {tab === "usage" && <AdminStats people={users} load={request} />}
         {tab === "updates" && <section className="max-w-3xl">
           <div className="mb-3 flex items-center justify-between"><h2 className="font-bold text-ink">פרסום עדכון</h2><Link to="/updates" className="text-sm font-bold text-brand hover:underline">לעמוד העדכונים</Link></div>
           <form onSubmit={publish} className="card space-y-3"><input value={title} onChange={(e) => setTitle(e.target.value)} className="field" placeholder="כותרת" aria-label="כותרת העדכון" /><RichEditor value={body} onChange={setBody} placeholder="תוכן העדכון" /><button className="btn btn-primary" disabled={busy === "publish"}>{busy === "publish" ? "מפרסם" : "פרסום"}</button></form>
         </section>}
-        {tab === "users" && <AdminUsers users={users} me={user!.userId} audit={audit} busy={busy} setRole={setRole} load={request} />}
+        {tab === "users" && <AdminUsers users={users} me={user!.userId} audit={audit} actions={actions} setAccess={setAccess} busy={busy} setRole={setRole} load={request} />}
+        {tab === "feedback" && <AdminFeedback people={users} load={request} />}
         {tab === "podcasts" && <AdminPodcasts people={users} load={request} styles={allStyles} />}
         {tab === "contacts" && <section className="max-w-3xl">
           <h2 className="mb-3 font-bold text-ink">פניות מהאתר</h2>

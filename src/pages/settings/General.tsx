@@ -7,6 +7,7 @@ import { useAuth } from "../../lib/AuthContext";
 import { useToast } from "../../lib/ToastContext";
 import { GoogleButton } from "../../components/Google";
 import { desktopAllowed, desktopSupported, disableDesktop, enableDesktop, NOTICE_TYPES, playNotice, setPrefs, useNotices } from "../../lib/notify";
+import AccountForms from "../../components/AccountForms";
 import { MascotSettings, Section, Toggle } from "./parts";
 
 export function AppearanceSettings() {
@@ -58,6 +59,7 @@ export function NotificationSettings() {
 export function AccountSettings() {
   const { user, uploadAvatar } = useAuth(), toast = useToast(), [busy, setBusy] = useState(false);
   return (
+    <>
     <Section guide="settings.account">
       {user ? (
         <div className="flex flex-wrap items-center gap-4">
@@ -73,5 +75,7 @@ export function AccountSettings() {
         </div>
       ) : <p className="text-sm leading-6 text-mute">אינכם מחוברים. <Link to="/login" state={{ from: "/settings/account" }} className="font-bold text-brand underline">התחברות או הרשמה</Link></p>}
     </Section>
+    {user && <AccountForms />}
+    </>
   );
 }

@@ -3,6 +3,7 @@ import { ApiCallError, abortedError, geminiRequest, sleep, type RequestOptions }
 import { analyzeSpeech, base64ToBytes, decodeSpeechBytes, encodeWav, joinSpeech, trimSilence, withoutRepeats, type PcmAudio } from "./audio/wav";
 import { endingMatches, parseDialogue, spokenLength, spokenTwice } from "./audio/speechText";
 import { voiceCatalog } from "./catalogs";
+import { isDesigned, pinKey } from "./designedVoices";
 import { directedUnits, judgeSpeech, produceAll, splitUnit, unitText, type Piece, type SpeechOptions, type SpeechResult, type SpeechUnit } from "./speechPipeline";
 import { measured, speechCost, tokenCost } from "./usage";
 
@@ -219,6 +220,7 @@ const libraryGenders = new Map<string, string>();
 
 function voiceForModel(voice: string, model: string): string {
   if (isModernTts(model) || LEGACY_VOICES.has(voice)) return voice;
+  if (isDesigned(voice)) throw new ApiCallError(`Designed voice unavailable in ${model}`, "קול בעיצוב אישי פועל רק במודלי הקריינות Gemini 3.8. בחרו אחד מהם בהגדרות.", undefined, "request");
   const gender = libraryGenders.get(voice);
   if (gender === "male") return "Charon";
   if (gender === "female") return "Kore";
@@ -226,20 +228,20 @@ function voiceForModel(voice: string, model: string): string {
 }
 
 /** מריץ את ההפקה במודל שנבחר, ורק אם הוא חסום עובר למודל קריינות אחר ומדווח על כך. */
-async function withModelFallback(kind: "narration" | "podcast", text: string, run: (model: string, opts: SpeechOptions) => Promise<{ audio: PcmAudio; reused: number; units: number }>, options: SpeechOptions): Promise<SpeechResult> {
+async function withModelFallback(kind: "narration" | "podcast", text: string, run: (model: string, opts: SpeechOptions) => Promise<{ audio: PcmAudio; reused: number; units: number; timing: number[] }>, options: SpeechOptions): Promise<SpeechResult> {
   const selected = getSelectedTtsModel();
   let firstError: unknown;
   for (const model of [selected, ...TTS_FALLBACKS.filter((m) => m !== selected)]) {
     let tokensIn = 0, tokensOut = 0;
     const opts = waitReporter({ ...options, onTokens: (i, o) => { tokensIn += i; tokensOut += o; } });
     try {
-      const { audio, reused, units } = await measured({ kind: options.kind ?? kind, provider: "gemini", model }, () => run(model, opts), (r) => {
+      const { audio, reused, units, timing } = await measured({ kind: options.kind ?? kind, provider: "gemini", model }, () => run(model, opts), (r) => {
         const seconds = r.audio.samples.length / r.audio.sampleRate, share = r.units ? 1 - r.reused / r.units : 1, chars = spokenLength(text);
         return { chars, seconds: Math.round(seconds * 10) / 10, tokensIn, tokensOut, cached: r.reused === r.units, cost: tokensOut ? tokenCost(model, tokensIn, tokensOut) : speechCost(model, chars * share, seconds * share) };
       });
       const duration = audio.samples.length / audio.sampleRate;
       return {
-        blob: encodeWav(audio), duration, model, reused, units,
+        blob: encodeWav(audio), duration, model, reused, units, timing,
         notice: model === selected ? undefined : `המודל ${selected} אינו זמין כרגע, ולכן הקריינות הופקה באמצעות ${model}.`,
       };
     } catch (error) {
@@ -284,6 +286,7 @@ async function modernRequest(model: string, unit: SpeechUnit, style: string, spe
 /** קריינות בקול אחד */
 export async function geminiAudioCall(text: string, styleInstruction: string, voiceName: string, options: SpeechOptions): Promise<SpeechResult> {
   if (!spokenLength(text)) throw new ApiCallError("Empty text", "אין טקסט להקראה.");
+  options = pinKey(voiceName, options);
   return withModelFallback("narration", text, async (model, opts) => {
     const modern = isModernTts(model), voice = voiceForModel(voiceName, model);
     const request = (unit: SpeechUnit, attempt: number) => modern
@@ -314,10 +317,13 @@ export function dialogueUnits(script: string, names: [string, string], limit: nu
 /** פודקאסט: שני דוברים, לכל אחד קול משלו */
 export async function geminiPodcastAudioCall(script: string, styleInstruction: string, speakers: [SpeakerConfig, SpeakerConfig], options: SpeechOptions): Promise<SpeechResult> {
   if (speakers[0].name === speakers[1].name) throw new ApiCallError("Duplicate speakers", "יש לתת שם שונה לכל דובר.");
+  // קולות בעיצוב אישי אינם נתמכים בבקשה של שני דוברים, ולכן כל תור מופק לבדו ומתחבר.
+  const apart = speakers.some((s) => isDesigned(s.voice));
   return withModelFallback("podcast", script, async (model, opts) => {
     const modern = isModernTts(model), voices = speakers.map((s) => ({ name: s.name, voice: voiceForModel(s.voice, model) }));
-    const units = dialogueUnits(script, [speakers[0].name, speakers[1].name], geminiChunk(model), modern ? "gemini" : "eleven");
+    const units = dialogueUnits(script, [speakers[0].name, speakers[1].name], apart ? 1 : geminiChunk(model), modern ? "gemini" : "eleven");
     const request = async (group: SpeechUnit) => {
+      if (apart) { const { voice } = voices.find((v) => v.name === group[0].speaker) ?? voices[0]; return modernRequest(model, group.map(({ speaker: _speaker, ...part }) => part), styleInstruction, [{ voice }], pinKey(voice, opts)); }
       if (modern) return modernRequest(model, group, styleInstruction, { speakers: voices.map((v) => ({ speaker: v.name, voice: v.voice })) }, opts);
       const lines = group.map((part) => `${part.speaker}: ${inlineDirections([part])}`).join("\n");
       return legacyRequest(model,

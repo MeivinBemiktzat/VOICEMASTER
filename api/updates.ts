@@ -10,7 +10,7 @@ const send=(r:VercelResponse,s:number,b:unknown)=>r.status(s).json(b);
 export default async function handler(req:VercelRequest,res:VercelResponse){try{
  const ids=(await getJson<string[]>(indexKey))||[];
  if(req.method==="GET"){const topics=await Promise.all(ids.map(async id=>getJson<Topic>(topicKey(id))));return send(res,200,{topics:topics.filter(Boolean)});}
- const user=await requireUser(req);if(!user)return send(res,401,{error:"יש להתחבר"});
+ const user=await requireUser(req,{feature:"community"});if(!user)return send(res,401,{error:"יש להתחבר"});
  const b=typeof req.body==="string"?JSON.parse(req.body):(req.body||{});const id=clean(b.topicId,80);
  if(req.method==="POST"){if(user.role!=="admin")return send(res,403,{error:"רק מנהלים יכולים לפתוח נושא"});const title=clean(b.title,140),body=clean(b.body,12000);if(!title||!body)return send(res,400,{error:"יש למלא כותרת ותוכן"});const now=new Date().toISOString(),topic:Topic={id:randomUUID(),title,body,createdAt:now,updatedAt:now,authorId:user.userId,authorName:displayUsername(user.username),comments:[]};await putJson(topicKey(topic.id),topic);await putJson(indexKey,[topic.id,...ids]);await push({title:`עדכון חדש: ${title}`,href:"/updates",tag:`update-${topic.id}`});return send(res,201,{topic});}
  const topic=await getJson<Topic>(topicKey(id));if(!topic)return send(res,404,{error:"הנושא לא נמצא"});

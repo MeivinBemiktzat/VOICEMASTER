@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AudioLines, Captions, Check, Download, FileAudio, FileText, Layers, Mic, MoreVertical, Music, Pencil, PhoneOutgoing, Podcast, RotateCcw, Trash2 } from "lucide-react";
+import { AudioLines, BookHeart, Captions as CaptionsIcon, Check, Download, FileAudio, FileText, Layers, Mic, MoreVertical, Music, Pencil, PhoneOutgoing, Podcast, RotateCcw, Trash2 } from "lucide-react";
 import type { Track, TrackKind } from "../lib/types";
 import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
@@ -10,15 +10,18 @@ import { openInStudio } from "../lib/studio/store";
 import { downloadBlob } from "../lib/studio/exporter";
 import { isElevenVoice, knownVoiceName } from "../lib/elevenlabs";
 import { providerOf } from "../lib/speech";
+import { Captions } from "./Captions";
+import { designedName } from "../lib/designedVoices";
 import AudioPlayer from "./AudioPlayer";
 import { Menu, formatTime } from "./ui";
 
 export const KINDS: Record<TrackKind, { label: string; icon: typeof Mic }> = {
-  narration: { label: "קריינות", icon: Mic }, podcast: { label: "פודקאסט", icon: Podcast }, music: { label: "מוזיקה", icon: Music }, mix: { label: "מיקס", icon: Layers }, audio: { label: "קובץ שמע", icon: FileAudio },
+  story: { label: "סיפור", icon: BookHeart }, narration: { label: "קריינות", icon: Mic }, podcast: { label: "פודקאסט", icon: Podcast }, music: { label: "מוזיקה", icon: Music }, mix: { label: "מיקס", icon: Layers }, audio: { label: "קובץ שמע", icon: FileAudio },
 };
-const voiceName = (value: string) => value.split(" / ").map((id) => voiceCatalog.find((v) => v.id === id)?.name ?? knownVoiceName(id) ?? (isElevenVoice(id) ? "ElevenLabs" : id)).join(" ו");
+const voiceName = (value: string) => value.split(" / ").map((id) => voiceCatalog.find((v) => v.id === id)?.name ?? designedName(id) ?? knownVoiceName(id) ?? (isElevenVoice(id) ? "ElevenLabs" : id)).join(" ו");
 
-export default function TrackCard({ track }: { track: Track }) {
+/** captions=false: הטקסט כבר מוצג בעמוד, והמילים מסומנות בו. */
+export default function TrackCard({ track, captions = true }: { track: Track; captions?: boolean }) {
   const store = useAppStore(), showToast = useToast(), navigate = useNavigate();
   const [title, setTitle] = useState<string | null>(null), [showText, setShowText] = useState(false), [adding, setAdding] = useState(false);
   const { icon: Icon, label } = KINDS[track.kind] ?? KINDS.narration, style = store.allStyles.find((s) => s.value === track.style)?.label ?? "";
@@ -42,6 +45,7 @@ export default function TrackCard({ track }: { track: Track }) {
         </div>
       </div>
       <div className="mt-3"><AudioPlayer id={track.id} src={track.url} blob={track.blob} duration={track.duration} title={track.title} /></div>
+      {captions && !showText && <Captions track={track} />}
       <div className="mt-2.5 flex items-center gap-1">
         <button className="btn btn-quiet !min-h-9 !px-3" disabled={adding} onClick={() => void toStudio()}><AudioLines size={16} />עריכה באולפן</button>
         <span className="flex-1" />
@@ -50,12 +54,12 @@ export default function TrackCard({ track }: { track: Track }) {
         <button className="btn-icon" onClick={() => downloadBlob(track.blob, `${track.title}.${extension}`)} title="הורדה" aria-label="הורדה"><Download size={17} /></button>
         <Menu align="end" button={(p) => <button className="btn-icon" {...p} title="פעולות נוספות" aria-label={`פעולות נוספות עבור ${track.title}`}><MoreVertical size={17} /></button>}>
           <button className="menu-item" onClick={() => navigate(`/phone?track=${track.id}`)}><PhoneOutgoing size={16} />שליחה למערכת הטלפונית</button>
-          <button className="menu-item" onClick={() => navigate(`/tools?track=${track.id}`)}><Captions size={16} />תמלול ועיבוד</button>
+          <button className="menu-item" onClick={() => navigate(`/tools?track=${track.id}`)}><CaptionsIcon size={16} />תמלול ועיבוד</button>
           {track.kind === "narration" && track.sourceText && <button className="menu-item" onClick={() => { store.setDraftText(track.sourceText!); store.setStyle(track.style); if (providerOf(track.voice) === "gemini" ? voiceCatalog.some((v) => v.id === track.voice) : store.elevenKey) store.setVoice(track.voice); navigate("/narration"); }}><RotateCcw size={16} />עריכת הטקסט והפקה מחדש</button>}
         </Menu>
         <button className="btn-icon hover:!text-danger" onClick={() => { if (window.confirm(`למחוק את "${track.title}" מהספרייה?`)) void attempt(() => store.removeTrack(track.id)); }} title="מחיקה" aria-label="מחיקה"><Trash2 size={17} /></button>
       </div>
-      {showText && <p className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-soft p-3 text-sm leading-6 text-ink">{track.sourceText}</p>}
+      {showText && <Captions track={track} always />}
     </article>
   );
 }

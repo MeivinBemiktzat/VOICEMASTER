@@ -1,7 +1,6 @@
 import type { AgentTool, Schema } from "./types";
 import { getStudio, renderMix } from "../studio/store";
 import { projectEnd } from "../studio/types";
-import { encodeBuffer } from "../studio/exporter";
 import { ENGINES, engineReady, getEngine, setEngine, toSpeechPcm, transcribe, type TranscribeEngine } from "../transcribe";
 import { setA11y, type A11y } from "../a11y";
 import { EXTENSION_TYPES, getPhone, checkPhone, join, phone, uploadToPhone, type PhoneFolder } from "../phone";
@@ -89,7 +88,7 @@ export const moreTools: AgentTool[] = [
       if (studio && !projectEnd(getStudio().project)) throw new Error("האולפן ריק.");
       const track = studio ? null : findRecording(ctx.host().tracks, source), title = track?.title ?? getStudio().project.name;
       if (!await ctx.confirm(`להעלות את "${title}" אל ${place(folder)}${name ? `, בשם ${name}` : ", במספר הבא בתור"}?${replace ? " קובץ קיים בשם הזה יוחלף ואי אפשר לשחזר אותו." : ""}`)) throw new Error("המשתמש לא אישר את ההעלאה.");
-      const blob = track?.blob ?? await encodeBuffer(await renderMix(null), "wav");
+      const blob = track?.blob ?? (await renderMix("wav")).blob;
       return { uploaded: await uploadToPhone(blob, name ? { path: join(folder, `${name}.wav`), numbered: false, replace: !!replace } : { path: folder, numbered: true }, { signal: ctx.signal, onProgress: (fraction, message) => ctx.progress(message, fraction) }) };
     },
   },

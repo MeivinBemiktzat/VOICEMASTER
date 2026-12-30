@@ -1,6 +1,6 @@
 import type { Primitive } from "./effects";
 
-export type ClipKind = "narration" | "podcast" | "upload" | "music" | "effect" | "recording" | "mix" | "audio" | "pattern";
+export type ClipKind = "narration" | "podcast" | "story" | "upload" | "music" | "effect" | "recording" | "mix" | "audio" | "pattern";
 export type TrackRole = "voice" | "music" | "effect" | "audio";
 
 /** קובץ שמע גולמי. אינו משתנה לעולם: כל עריכה היא של קליפים שמצביעים אליו. */
@@ -60,6 +60,8 @@ export interface StudioTrack {
   reverb: number;
   /** הנמכה אוטומטית מתחת לדיבור, בדציבלים (0 = כבוי) */
   duck: number;
+  /** מעברי ההנמכה בשניות, ורגישות 0 עד 1. חסר = ברירת המחדל */
+  duckAttack?: number; duckRelease?: number; duckHold?: number; duckSensitivity?: number;
   /** סינון רעמים ורחש נמוך, בהרץ (0 = כבוי) */
   lowCut: number;
   /** אפקטים על כל הערוץ, לפי הסדר */
@@ -113,7 +115,8 @@ export interface Range { start: number; end: number; trackId: string | null }
 
 export const PEAK_RATE = 100;
 export const MIN_CLIP = 0.02;
-export const MAX_PROJECT_SECONDS = 60 * 60;
+/** שש שעות: גבול קובץ WAV בודד הוא 4GB, שהם מעט יותר מזה. */
+export const MAX_PROJECT_SECONDS = 6 * 60 * 60;
 export const clipDuration = (clip: Clip) => clip.length / clip.speed;
 export const clipEnd = (clip: Clip) => clip.start + clip.length / clip.speed;
 export const projectEnd = (project: Project) => project.clips.reduce((end, clip) => Math.max(end, clipEnd(clip)), 0);

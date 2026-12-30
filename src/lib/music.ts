@@ -1,3 +1,4 @@
+import { permit } from "./permit";
 import { ApiCallError, type RequestOptions } from "./geminiClient";
 import { geminiJsonCall, lyriaMusicCall } from "./gemini";
 import { elevenMusic } from "./elevenlabs";
@@ -132,6 +133,7 @@ export interface MusicRequest { engine: MusicEngine; brief: string; mood: string
 export interface MusicResult { blob: Blob; plan: MusicPlan | null; name: string }
 
 export async function createMusic(request: MusicRequest, opts: RequestOptions): Promise<MusicResult> {
+  await permit("music");
   const seconds = clamp(request.seconds || 30, 8, MAX_MUSIC_SECONDS);
   if (request.engine === "lyria") return { blob: await lyriaMusicCall(request.brief, seconds, opts), plan: null, name: request.brief.slice(0, 40) || "מוזיקת Lyria" };
   if (request.engine === "eleven") return { blob: await elevenMusic(request.brief, seconds, opts), plan: null, name: request.brief.slice(0, 40) || "מוזיקת ElevenLabs" };

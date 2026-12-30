@@ -57,7 +57,7 @@ export default function AdminPodcasts({ people, load, styles }: { people: Person
       </div>
       {rows.length > shown && <button className="btn btn-outline" onClick={() => setShown((n) => n + PAGE)}>עוד פודקאסטים ({num(rows.length - shown)})</button>}
       {total > data.length && <p className="text-xs text-mute">מוצגים {num(data.length)} האחרונים מתוך {num(total)}.</p>}
-      <p className="text-xs leading-5 text-mute">התסריט וההקלטה עצמה נשארים בדפדפן של היוצר. העלות מחושבת לפי המחירון של Gemini, וב-ElevenLabs היא תלויה בתוכנית של המשתמש. מי שכיבה את שיתוף הנתונים מופיע בלי כותרת, מודל, קולות ועלות.</p>
+      <p className="text-xs leading-5 text-mute">התסריט וההקלטה עצמה נשארים בדפדפן של היוצר. העלות מחושבת לפי המחירון של Gemini, וב-ElevenLabs היא תלויה בתוכנית של המשתמש. פודקאסטים ישנים עשויים להופיע בלי חלק מהפרטים.</p>
     </section>
   );
 }

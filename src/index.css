@@ -145,3 +145,28 @@ html[data-a11y-motion="reduce"] *, html[data-a11y-motion="reduce"] ::before, htm
 .reading-ruler { position: fixed; inset-inline: 0; height: 2.6rem; z-index: 90; pointer-events: none; transform: translateY(-50%); border-block: 3px solid rgb(var(--brand)); background: rgb(var(--sun, 255 200 61) / 0.12); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.28); }
 .skip-link { position: fixed; top: 0.5rem; inset-inline-start: 0.5rem; z-index: 100; transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
+
+/* הנחיות קוליות בסוגריים מרובעים */
+.direction { color: rgb(var(--brand)); background: rgb(var(--brand) / 0.13); border-radius: 0.3em; box-shadow: 0 0 0 0.1em rgb(var(--brand) / 0.13); font-weight: 700; }
+.spoken-now { color: rgb(var(--onbrand)); background: rgb(var(--brand)); border-radius: 0.3em; box-shadow: 0 0 0 0.14em rgb(var(--brand)); }
+
+/* תשובות מעוצבות של הסוכן */
+.markdown > * + * { margin-top: 0.75rem; }
+.markdown :is(ul, ol) { padding-inline-start: 1.4rem; } .markdown ul { list-style: disc; } .markdown ol { list-style: decimal; }
+.markdown li + li { margin-top: 0.3rem; } .markdown li > :is(ul, ol) { margin-top: 0.3rem; } .markdown li::marker { color: rgb(var(--brand)); font-weight: 700; }
+.markdown li.task-list-item { list-style: none; margin-inline-start: -1.4rem; }
+.markdown a { color: rgb(var(--brand)); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.markdown blockquote { border-inline-start: 3px solid rgb(var(--brand)); padding-inline-start: 0.9rem; color: rgb(var(--mute)); }
+.markdown hr { border-color: rgb(var(--line)); }
+.markdown :not(pre) > code { background: rgb(var(--soft)); border-radius: 0.35rem; padding: 0.1rem 0.35rem; font-size: 0.88em; }
+.markdown pre code { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; white-space: pre-wrap; }
+.markdown table { width: 100%; font-size: 0.875rem; line-height: 1.5rem; } .markdown :is(th, td) { padding: 0.5rem 0.75rem; text-align: start; border-bottom: 1px solid rgb(var(--line)); } .markdown th { background: rgb(var(--soft) / 0.8); white-space: nowrap; } .markdown tr:last-child td { border-bottom: 0; }
+
+/* תיבת התסריט: השכבה הצבעונית והתיבה חייבות להיות זהות במידות ובגופן */
+.script-area, .script-text { font-size: 1rem !important; line-height: 2rem !important; padding: 0.625rem 0.75rem !important; white-space: pre-wrap; overflow-wrap: break-word; letter-spacing: inherit; word-spacing: inherit; }
+.script > div { background: rgb(var(--surface)); border-radius: inherit; }
+.script-area { display: block; background: transparent !important; color: transparent !important; caret-color: rgb(var(--ink)); }
+.script-area::placeholder { color: rgb(var(--mute)); }
+.script-area::selection { color: transparent; background: rgb(var(--brand) / 0.3); }
+.script-text :is(.direction, .spoken-now) { font-weight: inherit; }
+.script-text .direction { -webkit-text-stroke: 0.45px currentColor; }

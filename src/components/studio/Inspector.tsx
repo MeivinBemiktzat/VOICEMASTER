@@ -104,6 +104,11 @@ function TrackInspector({ track }: { track: StudioTrack }) {
         <Slider label="עוצמה" value={track.volume} min={0} max={1.5} step={0.01} reset={1} format={percent} onChange={(volume) => set({ volume })} />
         <Slider label="איזון שמאל / ימין" value={track.pan} min={-1} max={1} step={0.05} reset={0} format={(v) => (v === 0 ? "C" : `${v < 0 ? "L" : "R"}${Math.round(Math.abs(v) * 100)}`)} onChange={(pan) => set({ pan })} />
         <Slider label="הנמכה בזמן דיבור" value={track.duck} min={0} max={30} reset={0} format={(v) => (v ? `-${v} dB` : "כבוי")} onChange={(duck) => set({ duck })} />
+        {track.duck > 0 && <>
+          <Slider label="זמן ירידה" value={track.duckAttack ?? 0.28} min={0.05} max={2} step={0.05} reset={0.28} format={(v) => `${v.toFixed(2)} שנ׳`} onChange={(duckAttack) => set({ duckAttack })} />
+          <Slider label="זמן חזרה" value={track.duckRelease ?? 0.65} min={0.1} max={5} step={0.05} reset={0.65} format={(v) => `${v.toFixed(2)} שנ׳`} onChange={(duckRelease) => set({ duckRelease })} />
+          <Slider label="רגישות לדיבור" value={Math.round((track.duckSensitivity ?? 0.5) * 100)} min={0} max={100} reset={50} format={(v) => `${v}%`} onChange={(v) => set({ duckSensitivity: v / 100 })} />
+        </>}
         <p className="text-xs leading-5 text-mute">הערוץ יורד לבד כשיש דיבור בערוץ מסוג דיבור, ועולה בחזרה בהפסקות.</p>
       </Section>
       <Section title="אקולייזר">

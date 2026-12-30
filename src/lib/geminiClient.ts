@@ -87,7 +87,7 @@ export function availableKeys(opts: ApiCallOptions): string[] {
  */
 export async function geminiRequest(
   path: string,
-  init: { method?: "GET" | "POST"; body?: unknown; scope: string; timeoutMs?: number },
+  init: { method?: "GET" | "POST" | "DELETE"; body?: unknown; scope: string; timeoutMs?: number },
   opts: RequestOptions
 ): Promise<any> {
   const keys = availableKeys(opts);
@@ -115,6 +115,7 @@ export async function geminiRequest(
         let data: any = null;
         try { data = text ? JSON.parse(text) : null; } catch { /* מטופל מיד בהמשך */ }
         if (response.ok) {
+          if (init.method === "DELETE") return data ?? {};
           if (data) { if ((init.method || "POST") === "POST") countRequest(init.scope, key); return data; }
           last = new ApiCallError("Invalid JSON from Gemini", "התקבלה תשובה חלקית מ-Gemini.", response.status, "server");
           transient = true;

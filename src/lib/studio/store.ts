@@ -3,10 +3,12 @@ import { clipDuration, clipEnd, patternIdOf, patternSeconds, PATTERN_PREFIX, usa
 import * as edits from "./edits";
 import * as db from "./db";
 import { activeRegions, loudnessGain } from "./dsp";
-import { channelsOf, decodeBlob, peaksOf, primeSource, releaseSources, renderProject, sourceBuffer } from "./engine";
+import { decodeBlob, RATE, peaksOf, primeSource, releaseSources, sourceBuffer, sourceRange } from "./engine";
+import { LONG_SECONDS, longReader } from "./longAudio";
+import { renderFile } from "./render";
+import type { ExportFormat } from "./exporter";
 import { PATTERN_TAIL, renderPattern } from "./instruments";
 import { makePattern } from "./patterns";
-import { encodeWavChannels } from "../audio/wav";
 import { LOCAL_OWNER, storageMessage } from "../localTracks";
 
 export type Tool = "select" | "razor" | "draw" | "erase" | "mute" | "slip";
@@ -212,7 +214,7 @@ function apply(project: Project) {
 export function commit(label: string, change: (project: Project) => Project) {
   const before = state.project, after = change(before);
   if (after === before) return;
-  if (projectEnd(after) > MAX_PROJECT_SECONDS) throw new Error("הפרויקט מוגבל לשעה אחת.");
+  if (projectEnd(after) > MAX_PROJECT_SECONDS) throw new Error("הפרויקט מוגבל לשש שעות, שהן הגודל המרבי של קובץ WAV אחד.");
   undoStack = [...undoStack.slice(-HISTORY_LIMIT + 1), { label, project: before }];
   redoStack = [];
   apply(after);
@@ -328,19 +330,28 @@ export async function addSource(input: { blob: Blob; name: string; kind: ClipKin
   const same = [...state.sources.values()].find((s) => s.blob.size > 0 && (input.origin ? s.origin === input.origin : s.name === input.name && s.kind === input.kind && s.blob.size === input.blob.size));
   // אותו קובץ נשמר פעם אחת בלבד, גם אם מוסיפים אותו לציר כמה פעמים.
   if (same && (input.origin || await sameBytes(same.blob, input.blob))) return same;
-  const buffer = await decodeBlob(input.blob);
-  if (buffer.duration < MIN_SOURCE) throw new Error("קובץ השמע קצר מדי או ריק.");
-  if (buffer.duration > MAX_PROJECT_SECONDS) throw new Error("אפשר להוסיף קובץ של עד שעה.");
-  const source: Source = { ...input, id: edits.newId(), duration: buffer.duration, peaks: peaksOf(buffer), createdAt: Date.now() };
-  primeSource(source.id, buffer);
+  // קובץ ארוך נסרק בחלקים ואינו מפוענח כולו לזיכרון.
+  const reader = input.blob.size > 2_000_000 ? await longReader(input.blob) : null, long = !!reader && reader.duration > LONG_SECONDS;
+  if (reader && reader.duration > MAX_PROJECT_SECONDS) throw new Error("אפשר להוסיף קובץ של עד שש שעות.");
+  if (!long && input.blob.size > 400_000_000) throw new Error("הדפדפן הזה אינו יודע לקרוא את הקובץ בחלקים, והוא גדול מדי לטעינה מלאה. נסו בגרסה עדכנית של Chrome או Edge.");
+  const buffer = long ? null : await decodeBlob(input.blob), duration = buffer?.duration ?? reader!.duration;
+  if (duration < MIN_SOURCE) throw new Error("קובץ השמע קצר מדי או ריק.");
+  if (duration > MAX_PROJECT_SECONDS) throw new Error("אפשר להוסיף קובץ של עד שש שעות.");
+  const scan = async () => { const label = "קורא את הקובץ", free = !state.busy; try { return await reader!.peaks(PEAK_RATE, (f) => { if (free) setStudio({ busy: `${label} ${Math.round(f * 100)}%` }); }); } finally { if (free) setStudio({ busy: null }); } };
+  const source: Source = { ...input, id: edits.newId(), duration, peaks: buffer ? peaksOf(buffer) : await scan(), createdAt: Date.now() };
+  if (buffer) primeSource(source.id, buffer);
   try { await db.saveSource(source); } catch (error) { throw new Error(storageMessage(error)); }
   setStudio({ sources: new Map(state.sources).set(source.id, source) });
   return source;
 }
 const MIN_SOURCE = 0.03;
 async function sameBytes(a: Blob, b: Blob): Promise<boolean> {
-  const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map((v) => new Uint8Array(v));
-  return x.length === y.length && x.every((v, i) => v === y[i]);
+  if (a.size !== b.size) return false;
+  for (let at = 0; at < a.size; at += 4_000_000) {
+    const [x, y] = (await Promise.all([a.slice(at, at + 4_000_000).arrayBuffer(), b.slice(at, at + 4_000_000).arrayBuffer()])).map((v) => new Uint8Array(v));
+    if (!x.every((v, i) => v === y[i])) return false;
+  }
+  return true;
 }
 /** מוסיף הקלטה מהספרייה, ואם היא כבר על הציר רק מסמן אותה, כדי לא ליצור עותק כפול. */
 export async function openInStudio(track: { id: string; blob: Blob; title: string; kind: ClipKind }): Promise<{ clip: Clip; existed: boolean }> {
@@ -351,7 +362,7 @@ export async function openInStudio(track: { id: string; blob: Blob; title: strin
 }
 
 export const roleOf = (kind: ClipKind): TrackRole =>
-  kind === "music" || kind === "pattern" ? "music" : kind === "effect" ? "effect" : kind === "narration" || kind === "podcast" || kind === "recording" ? "voice" : "audio";
+  kind === "music" || kind === "pattern" ? "music" : kind === "effect" ? "effect" : kind === "narration" || kind === "podcast" || kind === "story" || kind === "recording" ? "voice" : "audio";
 
 const overlaps = (project: Project, trackId: string, start: number, end: number) =>
   project.clips.some((c) => c.trackId === trackId && c.start < end - 0.01 && clipEnd(c) > start + 0.01);
@@ -454,14 +465,14 @@ async function renderClips(ids: string[]) {
   if (!clips.length) throw new Error("לא נבחרו קליפים.");
   await patternsReady();
   const start = Math.min(...clips.map((c) => c.start));
-  const buffer = await renderProject({ ...state.project, clips: clips.map((c) => ({ ...c, start: c.start - start })) }, state.sources, { dry: true });
-  return { clips, start, buffer };
+  const { blob } = await renderFile({ ...state.project, clips: clips.map((c) => ({ ...c, start: c.start - start })) }, state.sources, { dry: true, format: "wav" });
+  return { clips, start, blob };
 }
 /** ממזג קליפים (כולל האפקטים שלהם) לקליפ אחד. המקור נשמר וניתן לביטול. */
 export const merge = (ids: string[] = state.selection) => busy("ממזג קליפים", async () => {
-  const { clips, start, buffer } = await renderClips(ids);
+  const { clips, start, blob } = await renderClips(ids);
   const first = [...clips].sort((a, b) => a.start - b.start)[0];
-  const source = await addSource({ blob: encodeWavChannels(channelsOf(buffer), buffer.sampleRate), name: clips.length > 1 ? `${first.name} (ממוזג)` : first.name, kind: first.kind === "pattern" ? "music" : first.kind });
+  const source = await addSource({ blob, name: clips.length > 1 ? `${first.name} (ממוזג)` : first.name, kind: first.kind === "pattern" ? "music" : first.kind });
   const merged: Clip = { ...first, id: edits.newId(), sourceId: source.id, name: source.name, kind: source.kind, start, offset: 0, length: source.duration, speed: 1, pitch: 0, gain: 1, fadeIn: 0, fadeOut: 0, effects: [], muted: false };
   commit("מיזוג", (p) => ({ ...p, clips: [...p.clips.filter((c) => !ids.includes(c.id)), merged] }));
   select([merged.id]);
@@ -473,8 +484,11 @@ export const normalize = (ids: string[] = state.selection, targetDb = -18) => bu
   for (const clip of state.project.clips.filter((c) => ids.includes(c.id))) {
     const source = state.sources.get(clip.sourceId);
     if (!source) continue;
-    const buffer = await sourceBuffer(source), rate = buffer.sampleRate;
-    gains.set(clip.id, loudnessGain(channelsOf(buffer).map((c) => c.subarray(Math.floor(clip.offset * rate), Math.ceil((clip.offset + clip.length) * rate))), rate, targetDb));
+    // בקטע ארוך נמדדות עשר דגימות של 20 שניות לאורכו, במקום לפענח הכול.
+    const spots = clip.length > LONG_SECONDS ? Array.from({ length: 10 }, (_, i) => clip.offset + ((clip.length - 20) * i) / 9) : [clip.offset], length = spots.length > 1 ? 20 : clip.length, parts: Float32Array[][] = [];
+    for (const from of spots) parts.push(await sourceRange(source, from, from + length));
+    const joined = parts[0].map((_, c) => { const out = new Float32Array(parts.reduce((n, p) => n + p[c].length, 0)); let at = 0; for (const p of parts) { out.set(p[c], at); at += p[c].length; } return out; });
+    gains.set(clip.id, loudnessGain(joined, RATE, targetDb));
   }
   if (!gains.size) throw new Error("לא נבחרו קליפים.");
   updateClips([...gains.keys()], (c) => ({ gain: Math.min(8, gains.get(c.id)!) }), "איזון עוצמה");
@@ -532,18 +546,18 @@ export function fitToProject(id: string, end?: number) {
   commit("התאמת אורך מוזיקה", (p) => edits.fitClip(p, id, target, usableDuration(source)));
 }
 export const crossfadeClips = (ids: string[] = state.selection, seconds = 0.6) => commit("מעבר הדרגתי", (p) => edits.crossfade(p, ids, seconds));
-export const renderMix = (range?: { start: number; end: number } | null) => busy("מעבד את המיקס", async () => { await patternsReady(); return renderProject(state.project, state.sources, { range }); });
+export const renderMix = (format: ExportFormat, range?: { start: number; end: number } | null, onProgress?: (message: string, fraction: number) => void) => busy("מעבד את המיקס", async () => { await patternsReady(); return renderFile(state.project, state.sources, { range, format, onProgress }); });
 
 /** מעבד כל ערוץ לקובץ נפרד, כולל האפקטים שלו ובלי עיבודי המאסטר. */
-export const renderStems = (onTrack?: (name: string) => void) => busy("מעבד ערוצים", async () => {
+export const renderStems = (format: ExportFormat, onTrack?: (name: string) => void) => busy("מעבד ערוצים", async () => {
   await patternsReady();
   const { project, sources } = state, used = project.tracks.filter((t) => !t.mute && project.clips.some((c) => c.trackId === t.id && !c.muted));
   if (!used.length) throw new Error("אין ערוצים עם אודיו.");
-  const stems: Array<{ name: string; buffer: AudioBuffer }> = [], end = projectEnd(project);
+  const stems: Array<{ name: string; blob: Blob }> = [], end = projectEnd(project);
   for (const track of used) {
     onTrack?.(track.name);
     const only: Project = { ...project, master: { volume: 1, limiter: false, effects: [] }, tracks: project.tracks.map((t) => ({ ...t, solo: false, mute: t.mute || (t.id !== track.id && (t.role !== "voice" || !track.duck)), volume: t.id === track.id ? t.volume : 0, reverb: t.id === track.id ? t.reverb : 0 })) };
-    stems.push({ name: track.name, buffer: await renderProject(only, sources, { range: { start: 0, end } }) });
+    stems.push({ name: track.name, blob: (await renderFile(only, sources, { range: { start: 0, end }, format, onProgress: (message) => onTrack?.(`${track.name}, ${message}`) })).blob });
   }
   return stems;
 });

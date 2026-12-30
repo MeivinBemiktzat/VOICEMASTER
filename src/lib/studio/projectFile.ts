@@ -1,7 +1,7 @@
 import { createZip, readZip } from "../zip";
-import { decodeBlob, peaksOf } from "./engine";
+import { audioPeaks } from "./longAudio";
 import { getStudio, importProject, loadSample } from "./store";
-import { patternIdOf, type Project, type Source } from "./types";
+import { patternIdOf, PEAK_RATE, type Project, type Source } from "./types";
 
 /** גיבוי של פרויקט שלם לקובץ אחד: העריכה וכל קובצי השמע. */
 export async function exportProjectFile(): Promise<Blob> {
@@ -21,8 +21,8 @@ export async function importProjectFile(file: Blob) {
   for (const { file: name, type, ...meta } of data.sources) {
     const part = files.get(name);
     if (!part) throw new Error("חסר קובץ שמע בתוך הגיבוי.");
-    const blob = new Blob([await part.arrayBuffer()], { type }), buffer = await decodeBlob(blob);
-    sources.push({ ...meta, blob, duration: buffer.duration, peaks: peaksOf(buffer), createdAt: Date.now() });
+    const blob = new Blob([part], { type });
+    sources.push({ ...meta, blob, ...(await audioPeaks(blob, PEAK_RATE)), createdAt: Date.now() });
   }
   await importProject(data.project as Project, sources);
 }

@@ -7,6 +7,7 @@ import type { AgentStep } from "../lib/agent/agent";
 import { downloadBlob } from "../lib/studio/exporter";
 import { openInStudio } from "../lib/studio/store";
 import { errorMessage } from "../lib/useAiAction";
+import { Captions } from "./Captions";
 import AudioPlayer from "./AudioPlayer";
 
 /** הקלטה מהספרייה, מושמעת בתוך השיחה. */
@@ -21,6 +22,7 @@ export function ChatAudio({ id }: { id: string }) {
         <button className="btn-icon !size-8" onClick={() => navigate(`/phone?track=${track.id}`)} title="שליחה למערכת הטלפונית" aria-label={`שליחת ${track.title} למערכת הטלפונית`}><PhoneOutgoing size={15} /></button>
         <button className="btn-icon !size-8" onClick={() => downloadBlob(track.blob, `${track.title}.${track.blob.type.includes("mpeg") ? "mp3" : "wav"}`)} title="הורדה" aria-label={`הורדת ${track.title}`}><Download size={15} /></button></div>
       <AudioPlayer id={track.id} src={track.url} blob={track.blob} duration={track.duration} title={track.title} compact />
+      <Captions track={track} />
     </div>
   );
 }

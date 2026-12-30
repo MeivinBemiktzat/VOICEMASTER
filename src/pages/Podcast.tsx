@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Loader2, Podcast as PodcastIcon, Sparkles } from "lucide-react";
 import { useAppStore } from "../lib/AppStore";
@@ -13,6 +13,8 @@ import { readText, writeText } from "../lib/storage";
 import { maleVoice } from "../lib/voiceMemory";
 import { useVoices } from "../hooks/useVoices";
 import VoicePicker from "../components/VoicePicker";
+import ScriptField from "../components/ScriptField";
+import { useTiming } from "../components/Captions";
 import StylePicker from "../components/StylePicker";
 import TrackCard from "../components/TrackCard";
 import { DirectionsBar, ProviderSwitch, SpeechForecast } from "../components/SpeechTools";
@@ -37,6 +39,8 @@ export default function Podcast() {
   useEffect(() => { writeText("voicemaster_podcast_script", script); }, [script]);
   const { apiOpts } = store, tracks = store.tracks.filter((t) => t.kind === "podcast"), a = nameA.trim(), b = nameB.trim();
 
+  const current = tracks.find((t) => t.sourceText === script), timing = useTiming(current), spoken = useMemo(() => (current && timing ? { id: current.id, times: timing, speakers: true } : null), [current, timing]);
+
   const namesReady = () => { if (a && b && a !== b) return true; showToast(a && a === b ? "תנו שם שונה לכל דובר" : "הזינו שם לכל דובר"); return false; };
   const writeScript = () => {
     if (!topic.trim()) return showToast("הזינו נושא לפודקאסט");
@@ -51,7 +55,7 @@ export default function Podcast() {
     if (notice?.level === "blocked" && !window.confirm(`${notice.text}\n\nלנסות להפיק בכל זאת?`)) return;
     const { style } = store, model = speechModel(provider);
     void run("audio", (signal) => narrateDialogue(script, styleInstruction(store.allStyles, style), [{ name: a, voice: voiceA }, { name: b, voice: voiceB }], { ...apiOpts, signal, onProgress: setProgress }), async (result) => {
-      await store.addTrack({ blob: result.blob, duration: result.duration, title: `פודקאסט: ${topic.trim().slice(0, 40) || `${a} ו${b}`}`, voice: `${voiceA} / ${voiceB}`, style, kind: "podcast", sourceText: script, model });
+      await store.addTrack({ blob: result.blob, duration: result.duration, timing: result.timing, title: `פודקאסט: ${topic.trim().slice(0, 40) || `${a} ו${b}`}`, voice: `${voiceA} / ${voiceB}`, style, kind: "podcast", sourceText: script, model });
       showToast(result.notice ?? "הפודקאסט מוכן ונשמר בספרייה", "success");
     });
   };
@@ -74,7 +78,7 @@ export default function Podcast() {
               <select className="field !w-auto" aria-label="אורך הפודקאסט, לא חובה" title="לא חובה" value={minutes} onChange={(e) => setMinutes(+e.target.value)} data-guide="podcast.minutes"><option value={0}>אורך חופשי</option>{MINUTES.map((m) => <option key={m} value={m}>{m === 1 ? "כדקה" : m === 2 ? "כ-2 דקות" : `כ-${m} דקות`}</option>)}</select>
               <button onClick={writeScript} disabled={loadingKey !== null} className="btn btn-quiet">{loadingKey === "script" ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}כתיבת תסריט</button>
             </div>
-            <textarea ref={field} data-guide="podcast.script" value={script} onChange={(e) => setScript(e.target.value)} rows={12} className="field mt-3 resize-y !leading-7" aria-label="תסריט" placeholder={`${a || "דובר"}: שלום וברוכים הבאים\n${b || "דובר"}: תודה, שמח להיות כאן`} />
+            <ScriptField ref={field} spoken={spoken} data-guide="podcast.script" value={script} onChange={(e) => setScript(e.target.value)} rows={12} className="mt-3" aria-label="תסריט" placeholder={`${a || "דובר"}: שלום וברוכים הבאים\n${b || "דובר"}: תודה, שמח להיות כאן`} />
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1"><DirectionsBar text={script} onChange={setScript} field={field} provider={provider} /></div>
           </div>
           <StylePicker />
@@ -83,7 +87,7 @@ export default function Podcast() {
         </section>
         <section aria-label="הפודקאסטים שלי">
           <h2 className="mb-3 font-bold text-ink">הפודקאסטים שלי</h2>
-          <div className="space-y-3">{tracks.length ? tracks.map((t) => <TrackCard key={t.id} track={t} />) : <Empty icon={PodcastIcon} title="עדיין אין פודקאסטים" text="כל פרק שתפיקו יופיע כאן ובספרייה." />}</div>
+          <div className="space-y-3">{tracks.length ? tracks.map((t) => <TrackCard key={t.id} track={t} captions={t.id !== current?.id} />) : <Empty icon={PodcastIcon} title="עדיין אין פודקאסטים" text="כל פרק שתפיקו יופיע כאן ובספרייה." />}</div>
         </section>
       </div>
     </>

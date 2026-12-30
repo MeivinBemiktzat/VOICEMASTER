@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { APP, HOME_TITLE, PUBLIC, metaOf } from "../src/lib/seo";
 import { SERVICES } from "../src/pages/services/content";
-import { podcastRecord, TITLES_SINCE } from "../src/lib/podcastLog";
+import { podcastRecord, sendMissing, TITLES_SINCE } from "../src/lib/podcastLog";
 import { csvCell } from "../src/components/AdminPodcasts";
 
 const vercel = JSON.parse(readFileSync("vercel.json", "utf8")), app = readFileSync("src/App.tsx", "utf8");
@@ -33,9 +33,16 @@ describe("עמודים ומנועי חיפוש", () => {
 describe("דיווח על פודקאסט", () => {
   const track = { id: "12345678", createdAt: TITLES_SINCE + 1, duration: 60, voice: "Charon / Puck", style: "podcast", sourceText: "יוסי: שלום\nדוד: ברכה", model: "gemini-3.8-flash-tts", title: "פרק" };
   it("התסריט לא נשלח, והכותרת נשלחת רק מהמועד שבו הדבר פורסם", () => {
-    expect(podcastRecord(track, true)).toMatchObject({ provider: "gemini", turns: 2, title: "פרק", voices: ["Charon", "Puck"] });
-    expect(JSON.stringify(podcastRecord(track, true))).not.toContain("ברכה"); expect(podcastRecord({ ...track, createdAt: TITLES_SINCE - 1 }, true)).not.toHaveProperty("title");
+    expect(podcastRecord(track)).toMatchObject({ provider: "gemini", turns: 2, title: "פרק", voices: ["Charon", "Puck"] });
+    expect(JSON.stringify(podcastRecord(track))).not.toContain("ברכה"); expect(podcastRecord({ ...track, createdAt: TITLES_SINCE - 1 })).not.toHaveProperty("title");
   });
-  it("מי שכיבה שיתוף נרשם בלי פרטים", () => expect(Object.keys(podcastRecord(track, false)).sort()).toEqual(["characters", "createdAt", "duration", "id", "provider"]));
+  it("אין יותר אפשרות לכבות את הרישום, ומי שכיבה אותו בעבר לא מדווח בדיעבד", async () => {
+    const kept = new Map([["voicemaster_share_usage", "false"]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    const post = vi.fn(); vi.stubGlobal("fetch", post);
+    await sendMissing("user-1", [{ ...track, kind: "podcast" }]);
+    expect(post).not.toHaveBeenCalled(); expect(kept.has("voicemaster_share_usage")).toBe(false);
+    vi.unstubAllGlobals();
+  });
   it("נוסחה בקובץ CSV מנוטרלת", () => { expect(csvCell("=1+1")).toBe('"\'=1+1"'); expect(csvCell('א"ב')).toBe('"א""ב"'); });
 });

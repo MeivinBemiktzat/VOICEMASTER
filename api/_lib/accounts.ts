@@ -6,7 +6,7 @@ export type UserIndex = Record<string, { userId: string; salt?: string; hash?: s
 export type Profile = { userId: string; username: string; createdAt: string; updatedAt: string; role?: "user" | "admin"; avatarKey?: string; avatarContentType?: string; avatarSource?: "google" | "upload"; googleSub?: string; googlePicture?: string };
 export interface GoogleIdentity { sub: string; name: string; email: string; picture?: string }
 
-export const authCookie = (userId: string) => `vm_auth=${signAuth(userId)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
+export const authCookie = (userId: string, issuedAt?: number) => `vm_auth=${signAuth(userId, issuedAt)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
 export function publicUser(p: Profile) {
   return { userId: p.userId, username: displayUsername(p.username), role: effectiveRole(p), google: !!p.googleSub, avatarUrl: p.avatarKey ? `/api/auth?action=avatar&v=${encodeURIComponent(`${p.userId.slice(0, 8)}-${Date.parse(p.updatedAt) || 0}`)}` : undefined };
 }

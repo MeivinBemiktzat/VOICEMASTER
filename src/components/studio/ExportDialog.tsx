@@ -4,7 +4,7 @@ import * as studio from "../../lib/studio/store";
 import { useStudio } from "../../lib/studio/store";
 import { projectEnd } from "../../lib/studio/types";
 import { createZip } from "../../lib/zip";
-import { downloadBlob, encodeBuffer, EXPORT_FORMATS, type ExportFormat } from "../../lib/studio/exporter";
+import { downloadBlob, EXPORT_FORMATS, type ExportFormat } from "../../lib/studio/exporter";
 import { useAppStore } from "../../lib/AppStore";
 import { useToast } from "../../lib/ToastContext";
 import { errorMessage } from "../../lib/useAiAction";
@@ -20,16 +20,14 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
     try {
       if (stems && target === "download") {
         const files: Array<{ name: string; data: Blob }> = [];
-        for (const [i, stem] of (await studio.renderStems((track) => setStep(`מעבד את ${track}`))).entries()) { setStep(`מקודד את ${stem.name}`); files.push({ name: `${String(i + 1).padStart(2, "0")} ${stem.name.replace(/[\\/:*?"<>|]+/g, " ")}.${kind.extension}`, data: await encodeBuffer(stem.buffer, format) }); }
+        for (const [i, stem] of (await studio.renderStems(format, (track) => setStep(`מעבד את ${track}`))).entries()) files.push({ name: `${String(i + 1).padStart(2, "0")} ${stem.name.replace(/[\\/:*?"<>|]+/g, " ")}.${kind.extension}`, data: stem.blob });
         downloadBlob(await createZip(files), `${title} - ערוצים.zip`);
         showToast(`${files.length} ערוצים ירדו למחשב`, "success");
         return onClose();
       }
       setStep("מעבד את המיקס");
-      const buffer = await studio.renderMix(chosen);
-      setStep("מקודד");
-      const blob = await encodeBuffer(buffer, format, (v) => setStep(`מקודד ${Math.round(v * 100)}%`));
-      if (target === "library") await addTrack({ blob, title, voice: "מיקס", style: "", kind: "mix", duration: buffer.duration }); else downloadBlob(blob, `${title}.${kind.extension}`);
+      const { blob, duration } = await studio.renderMix(format, chosen, setStep);
+      if (target === "library") await addTrack({ blob, title, voice: "מיקס", style: "", kind: "mix", duration }); else downloadBlob(blob, `${title}.${kind.extension}`);
       showToast(target === "library" ? "המיקס נשמר בספרייה" : "הקובץ מוכן וירד למחשב", "success");
       onClose();
     } catch (error) { showToast(errorMessage(error)); setStep(null); }
@@ -43,7 +41,7 @@ export default function ExportDialog({ onClose }: { onClose: () => void }) {
           <label key={f.value} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 ${format === f.value ? "border-brand bg-brand/10" : "border-line hover:bg-soft"}`}><input type="radio" name="format" checked={format === f.value} onChange={() => setFormat(f.value)} className="accent-brand" /><span><b className="block text-sm">{f.label}</b><span className="text-xs text-mute">{f.hint}</span></span></label>))}</fieldset>
         {range && <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={onlyRange} onChange={(e) => setOnlyRange(e.target.checked)} className="size-4 accent-brand" />רק הטווח המסומן</label>}
         <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={stems} onChange={(e) => setStems(e.target.checked)} className="size-4 accent-brand" />כל ערוץ בקובץ נפרד (ZIP)</label>
-        <p className="text-xs tabular-nums text-mute">אורך: {formatTime(length)}</p>
+        <p className="text-xs leading-5 tabular-nums text-mute">אורך: {formatTime(length)}{length > 1800 && ". קובץ ארוך מעובד בחלקים, וזה עשוי להימשך כמה דקות. השאירו את הלשונית פתוחה."}</p>
         {step ? <p role="status" className="flex min-h-10 items-center gap-2 text-sm"><Loader2 size={17} className="animate-spin text-brand" />{step}</p>
           : <div className="grid grid-cols-2 gap-2"><button className="btn btn-primary" onClick={() => void run("download")}><Download size={16} />הורדה</button><button className="btn btn-outline" disabled={stems} onClick={() => void run("library")}><Library size={16} />שמירה בספרייה</button></div>}
       </div>

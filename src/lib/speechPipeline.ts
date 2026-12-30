@@ -1,6 +1,7 @@
 /** החלק המשותף לכל ספקי הקריינות: חלוקה לקטעים, שימוש חוזר, התקדמות וחיבור. */
 import type { RequestOptions } from "./geminiClient";
 import { analyzeSpeech, joinSpeech, type PcmAudio } from "./audio/wav";
+import { unitWords, wordTimes } from "./audio/captions";
 import { parseDirections, type DirectedSegment } from "./audio/directions";
 import { expectedDuration, halve, spokenLength, splitForSpeech } from "./audio/speechText";
 import { readSpeech, reusesSpeech, speechKey, writeSpeech } from "./speechCache";
@@ -19,7 +20,7 @@ export interface SpeechOptions extends RequestOptions {
   /** להפיק הכול מחדש, גם קטעים שכבר הופקו */
   fresh?: boolean;
 }
-export interface SpeechResult { blob: Blob; duration: number; model: string; notice?: string; /** כמה מהקטעים נלקחו ממה שכבר הופק */ reused: number; units: number }
+export interface SpeechResult { blob: Blob; duration: number; model: string; notice?: string; /** כמה מהקטעים נלקחו ממה שכבר הופק */ reused: number; units: number; /** זמן ההתחלה של כל מילה, לכתוביות */ timing?: number[] }
 
 type Verdict = { level: "ok" | "soft" | "hard"; reason: string };
 /** בודק שהאודיו אכן מכיל את כל הטקסט: לא ריק, לא שקט, לא קטוע ולא תקוע בלולאה. */
@@ -73,7 +74,7 @@ export async function produceAll(
   produce: (unit: SpeechUnit, index: number) => Promise<Piece[]>,
   config: { provider: Provider; model: string; /** כל מה שמשפיע על הצליל, מלבד הטקסט */ voice: unknown; parallel?: number },
   opts: SpeechOptions
-): Promise<{ audio: PcmAudio; reused: number }> {
+): Promise<{ audio: PcmAudio; reused: number; timing: number[] }> {
   const sizes = units.map((u) => letters(u.unit)), all = sizes.reduce((a, b) => a + b, 0) || 1, parallel = config.parallel ?? 2;
   const results: Piece[][] = new Array(units.length), keep = reusesSpeech();
   const keys = keep ? await Promise.all(units.map((u) => speechKey([1, config.model, config.voice, u.unit]))) : [];
@@ -100,7 +101,14 @@ export async function produceAll(
     }
   };
   await Promise.all(Array.from({ length: Math.min(parallel, waiting.length) }, worker));
-  return { audio: joinSpeech(results.flat()), reused };
+  const audio = joinSpeech(results.flat()), timing: number[] = [];
+  let at = 0;
+  results.forEach((pieces, i) => {
+    const length = pieces.reduce((sum, p, n) => sum + p.audio.samples.length / p.audio.sampleRate + (i === results.length - 1 && n === pieces.length - 1 ? 0 : p.gapAfter), 0), rate = audio.sampleRate;
+    timing.push(...wordTimes({ samples: audio.samples.subarray(Math.round(at * rate), Math.round((at + length) * rate)), sampleRate: rate }, unitWords(unitText(units[i].unit))).map((t) => Math.round((t + at) * 100) / 100));
+    at += length;
+  });
+  return { audio, reused, timing };
 }
 
 /** אורך הקריינות וזמן היצירה, לפני שמתחילים. */

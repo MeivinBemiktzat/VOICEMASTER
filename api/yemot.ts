@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { Readable } from "node:stream";
-import { authenticatedUserId, readCookie, seal, sendFailure, unseal } from "./_lib/storage.js";
+import { requireUser, readCookie, seal, sendFailure, unseal } from "./_lib/storage.js";
 import { act, download, filePath, publicMfa, publicSession, readUpload, upload, yemot, YemotError } from "./_lib/yemot.js";
 
 export const config = { maxDuration: 60 };
@@ -17,7 +17,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
     const origin = req.headers.origin;
     if (origin && new URL(origin).host !== req.headers.host) return res.status(403).json({ error: "הבקשה אינה מורשית" });
-    const userId = authenticatedUserId(req);
+    const userId = (await requireUser(req, { feature: "phone" }))?.userId;
     if (!userId) return res.status(401).json({ code: "account", error: "כדי לעבוד עם המערכת הטלפונית יש להתחבר לחשבון במאסטר קול." });
     const action = String(req.query.action || ""), body = Buffer.isBuffer(req.body) ? {} : typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
 

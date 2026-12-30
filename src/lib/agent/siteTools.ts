@@ -4,12 +4,13 @@ import { getSelectedTextModel, getSelectedTtsModel, listModels } from "../gemini
 import { getElevenModel, listElevenModels, setElevenModel } from "../elevenlabs";
 import { GUIDE_TARGETS, startGuide, STUDIO_TOUR, targetInfo } from "../guide";
 import { chatById, getAgent, pinChat, remember, removeChats, renameChat, updateMemory } from "./agent";
+import { ABILITIES, ABOUT, CREATORS } from "../siteInfo";
 import { recallPast } from "./past";
 import { findControl, fill, press, readScreen, riskOf } from "./screen";
 
 const str = (description: string, options?: string[]): Schema => ({ type: "string", description, ...(options ? { enum: options } : {}) }), num = (description: string): Schema => ({ type: "number", description }), bool = (description: string): Schema => ({ type: "boolean", description });
 const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required });
-const PAGES: Record<string, string> = { home: "/", agent: "/agent", studio: "/editor", narration: "/narration", podcast: "/podcast", music: "/music", tools: "/tools", phone: "/phone", library: "/history", settings: "/settings", settings_keys: "/settings/keys", settings_models: "/settings/models", settings_appearance: "/settings/appearance", settings_accessibility: "/settings/accessibility", settings_notifications: "/settings/notifications", settings_usage: "/settings/usage", settings_account: "/settings/account", keys_guide: "/guide/keys", updates: "/updates", about: "/about", contact: "/contact", login: "/login", register: "/register", admin: "/admin" };
+const PAGES: Record<string, string> = { home: "/", agent: "/agent", studio: "/editor", narration: "/narration", podcast: "/podcast", music: "/music", story: "/story", voices: "/voices", mix: "/mix", cover: "/cover", tools: "/tools", phone: "/phone", library: "/history", settings: "/settings", settings_keys: "/settings/keys", settings_models: "/settings/models", settings_appearance: "/settings/appearance", settings_accessibility: "/settings/accessibility", settings_notifications: "/settings/notifications", settings_usage: "/settings/usage", settings_account: "/settings/account", keys_guide: "/guide/keys", updates: "/updates", about: "/about", contact: "/contact", login: "/login", register: "/register", admin: "/admin" };
 const within = (value: unknown, min: number, max: number) => { const n = Number(value); if (!Number.isFinite(n)) throw new Error(`הערך ${String(value)} אינו מספר.`); return Math.min(max, Math.max(min, n)); };
 export async function approve(ctx: ToolContext, question: string) { if (!await ctx.confirm(question)) throw new Error("המשתמש לא אישר את הפעולה. אל תנסה שוב בדרך אחרת."); }
 /** נותן לעמוד זמן להתעדכן לפני שקוראים אותו. */
@@ -32,6 +33,13 @@ export const siteTools: AgentTool[] = [
       else pinChat(found.id, action === "pin");
       return { done: action, chat: found.title };
     } },
+  {
+    name: "site_info", label: "בודק מידע על האתר", description: "מידע רשמי וציבורי על מאסטר קול: מי פיתח, מה המטרה, אילו שירותים ויכולות יש, מה נשמר, מפתחות ומחירים, ושאלות נפוצות. קרא לו לפני כל תשובה על האתר עצמו.",
+    run: async () => {
+      const { SERVICES } = await import("../../pages/services/content"), { PUBLIC } = await import("../seo");
+      return { about: ABOUT, developers: CREATORS.map((c) => ({ name: c.name, links: Object.fromEntries(c.links) })), abilities: ABILITIES, services: SERVICES.map((s) => ({ page: s.path, name: PUBLIC[s.path]?.name, summary: s.card, questions: s.faq })), keys_guide: "/guide/keys", contact: "/contact" };
+    },
+  },
   {
     name: "open_page", label: "עובר עמוד", description: "מעביר את המשתמש לעמוד באתר.", parameters: obj({ page: str("עמוד", Object.keys(PAGES)) }, ["page"]),
     run: async ({ page }, { host }) => { if (!Object.hasOwn(PAGES, page)) throw new Error("עמוד לא מוכר."); host().navigate(PAGES[page]); await settle(); return { page: PAGES[page] }; },

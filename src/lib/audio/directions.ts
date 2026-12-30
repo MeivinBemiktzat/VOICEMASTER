@@ -57,8 +57,14 @@ export const RESET_NAME = "רגיל";
 const PATTERN = /\[([^\[\]\n]{1,60})\]/g;
 const plain = (name: string) => name.replace(/[\u0591-\u05C7]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 const byName = new Map(DIRECTIONS.flatMap((d) => d.names.map((n) => [plain(n), d] as const)));
+/** הנחיה אישית של המשתמש: שם, ותיאור חופשי של ההגשה */
+export interface Personal { id: string; name: string; style: string }
+let personal = new Map<string, Direction>();
+export const setPersonal = (list: Personal[]) => { personal = new Map(list.map((p) => [plain(p.name), { names: [p.name], style: p.style, eleven: p.style.replace(/[\[\]\n]/g, " ").slice(0, 80), group: "הגשה" }])); };
+export const byBuiltIn = (name: string) => byName.has(plain(name)) || RESET.has(plain(name));
+const lookup = (name: string) => byName.get(plain(name)) ?? personal.get(plain(name));
 const isDirection = (inner: string) => /\p{L}/u.test(inner);
-export const findDirection = (name: string) => byName.get(plain(name));
+export const findDirection = lookup;
 
 /** מסיר את ההנחיות, לספירת אותיות, להערכת אורך ולהשוואה מול תמלול. */
 export const stripDirections = (text: string) => text.replace(PATTERN, (all, inner: string) => (isDirection(inner) ? " " : all));
@@ -76,7 +82,7 @@ export interface DirectedSegment {
 
 export interface FoundDirection { name: string; known: boolean; start: number; end: number }
 export function listDirections(text: string): FoundDirection[] {
-  return [...text.matchAll(PATTERN)].filter((m) => isDirection(m[1])).map((m) => ({ name: m[1].trim(), known: RESET.has(plain(m[1])) || byName.has(plain(m[1])), start: m.index!, end: m.index! + m[0].length }));
+  return [...text.matchAll(PATTERN)].filter((m) => isDirection(m[1])).map((m) => ({ name: m[1].trim(), known: RESET.has(plain(m[1])) || !!lookup(m[1]), start: m.index!, end: m.index! + m[0].length }));
 }
 
 /** מפרק טקסט לקטעים. bursts קובע איך מסומן צליל רגעי בתוך הטקסט. */
@@ -87,7 +93,7 @@ export function parseDirections(text: string, bursts: "gemini" | "eleven" | "non
   for (const found of listDirections(text)) {
     current.text += text.slice(at, found.start);
     at = found.end;
-    const known = byName.get(plain(found.name));
+    const known = lookup(found.name);
     if (known && !known.style) { current.text += ` ${mark(known)} `; continue; }
     segments.push(current);
     // הנחיה חופשית שאינה ברשימה נשלחת כלשונה: Gemini ו-ElevenLabs מבינים תיאור בשפה טבעית.

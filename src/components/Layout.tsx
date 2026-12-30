@@ -1,6 +1,6 @@
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Bot, CloudOff, Home, Loader2, LogIn, LogOut, Menu as MenuIcon, Moon, Settings, ShieldCheck, Sun } from "lucide-react";
+import { Bot, CloudOff, Home, Loader2, LogIn, LogOut, Menu as MenuIcon, Moon, PanelRightClose, PanelRightOpen, Settings, ShieldCheck, Sun } from "lucide-react";
 import { useDarkMode } from "../hooks/useDarkMode";
 import { useAuth } from "../lib/AuthContext";
 import { useAppStore } from "../lib/AppStore";
@@ -13,7 +13,10 @@ import GuideOverlay from "./GuideOverlay";
 import { NoticeBell, NoticeWatcher } from "./Notices";
 import { Menu } from "./ui";
 import { Brand } from "./Brand";
+import { setWorkPrefs, usePrefs } from "../lib/prefs";
 import { useA11y } from "../lib/a11y";
+import { BlockedScreen, RestrictedPage } from "./Access";
+import { FEATURE_OF } from "../lib/permit";
 import { applyMeta, metaOf } from "../lib/seo";
 import { EXTRA, MORE, WORK, type Item } from "./nav";
 import { SiteFooter } from "./Public";
@@ -26,14 +29,22 @@ function ReadingRuler() {
   return <div ref={bar} className="reading-ruler" style={{ top: "50%" }} aria-hidden="true" />;
 }
 
+/** שם הפריט ליד הסמל בסרגל המקופל, במעבר עכבר או בניווט במקלדת. */
+function useSideTip() {
+  const [tip, setTip] = useState<{ text: string; top: number; right: number } | null>(null);
+  const show = (e: { target: EventTarget }) => { const el = (e.target as HTMLElement).closest?.<HTMLElement>("[data-tip]"); if (!el) return setTip(null); const box = el.getBoundingClientRect(); setTip({ text: el.dataset.tip!, top: box.top + box.height / 2, right: innerWidth - box.left + 10 }); }, hide = () => setTip(null);
+  return { bind: { onMouseOver: show, onFocus: show, onMouseLeave: hide, onBlur: hide, onClick: hide }, element: tip && <div role="tooltip" className="pointer-events-none fixed z-[70] hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-bold text-ink shadow-lg lg:block" style={{ top: tip.top, right: tip.right }}>{tip.text}</div> };
+}
+
 export default function Layout() {
   const { ruler } = useA11y();
   const { isDark, toggle } = useDarkMode();
-  const { user, logout, unavailable } = useAuth();
+  const { user, logout, unavailable, blocked } = useAuth();
   const { ownerId } = useAppStore();
   const showToast = useToast(), navigate = useNavigate(), { pathname } = useLocation();
   // האולפן והשיחה ממלאים את כל גובה המסך.
   const studio = pathname === "/editor", chat = pathname === "/agent", full = studio || chat;
+  const { sideCollapsed } = usePrefs(), slim = studio || sideCollapsed, tip = useSideTip();
   const open = metaOf(pathname).index;
   useGoogleResult();
   useEffect(() => applyMeta(pathname), [pathname]);
@@ -51,9 +62,9 @@ export default function Layout() {
     try { stopPlayback(); await logout(); navigate("/"); } catch (error) { showToast(error instanceof Error ? error.message : "לא ניתן להתנתק כרגע"); }
   };
   const navItem = ({ to, label, icon: Icon }: Item) => (
-    <NavLink key={to} to={to} data-guide={`nav.${to.slice(1)}`} title={studio ? label : undefined} aria-label={label}
-      className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${studio ? "justify-center" : ""} ${isActive ? "bg-brand/15 text-brand" : "text-mute hover:bg-soft hover:text-ink"}`}>
-      <Icon size={19} className="shrink-0" />{!studio && label}
+    <NavLink key={to} to={to} data-guide={`nav.${to.slice(1)}`} data-tip={slim ? label : undefined} aria-label={label}
+      className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors ${slim ? "justify-center" : ""} ${isActive ? "bg-brand/15 text-brand" : "text-mute hover:bg-soft hover:text-ink"}`}>
+      <Icon size={19} className="shrink-0" />{!slim && label}
     </NavLink>
   );
   const accountItems = (
@@ -71,27 +82,31 @@ export default function Layout() {
     </span>
   );
 
+  const feature = FEATURE_OF[pathname], limit = feature && user?.restrictions?.[feature];
+  if (blocked) return <BlockedScreen limit={blocked} />;
   return (
     <div className="flex min-h-dvh">
       <a href="#content" className="skip-link btn btn-primary">דילוג לתוכן</a>
       <div className="backdrop" data-view={studio ? "studio" : pathname === "/" ? "home" : "work"} aria-hidden="true" />
-      <aside className={`sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-e border-line bg-surface/90 p-3 lg:flex ${studio ? "w-[68px]" : "w-60"}`}>
-        <Link to="/" className={`mb-4 flex items-center gap-2 px-1 py-1 ${studio ? "justify-center" : ""}`} aria-label="מאסטר קול, דף הבית">
+      {tip.element}
+      <aside {...tip.bind} className={`sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-e border-line bg-surface/90 p-3 lg:flex ${slim ? "w-[68px]" : "w-60"}`}>
+        <Link to="/" className={`mb-4 flex items-center gap-2 px-1 py-1 ${slim ? "justify-center" : ""}`} aria-label="מאסטר קול, דף הבית">
           <img src="/voicemaster-logo.png" alt="" className="h-9 w-11 object-contain" />
-          {!studio && <Brand />}
+          {!slim && <Brand />}
         </Link>
-        <NavLink to="/agent" data-guide="nav.agent" title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי"
-          className={`mb-4 flex items-center gap-3 rounded-lg bg-brand px-3 py-2.5 text-sm font-bold text-onbrand hover:bg-brand/90 ${studio ? "justify-center" : ""}`}>
-          <Bot size={19} className="shrink-0" />{!studio && "הסוכן האישי"}
+        <NavLink to="/agent" data-guide="nav.agent" title="הסוכן האישי (Ctrl+J)" aria-label="הסוכן האישי" data-tip={slim ? "הסוכן האישי" : undefined}
+          className={`mb-4 flex items-center gap-3 rounded-lg bg-brand px-3 py-2.5 text-sm font-bold text-onbrand hover:bg-brand/90 ${slim ? "justify-center" : ""}`}>
+          <Bot size={19} className="shrink-0" />{!slim && "הסוכן האישי"}
         </NavLink>
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
           <nav className="space-y-1" aria-label="כלי העבודה">{[...WORK, ...EXTRA].map(navItem)}</nav>
           <nav className="mt-4 space-y-1 border-t border-line pt-4" aria-label="מידע">{MORE.map(navItem)}</nav>
         </div>
-        <div className={studio ? "flex justify-center py-1" : ""}><NoticeBell up compact={studio} /></div>
+        {!studio && <button type="button" className={`mb-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold text-mute hover:bg-soft hover:text-ink ${slim ? "justify-center" : ""}`} aria-expanded={!slim} data-guide="nav.collapse" data-tip={slim ? "הרחבת הסרגל" : undefined} aria-label={slim ? "הרחבת הסרגל" : "קיפול הסרגל"} onClick={() => setWorkPrefs({ sideCollapsed: !slim })}>{slim ? <PanelRightOpen size={19} className="shrink-0" /> : <><PanelRightClose size={19} className="shrink-0" />קיפול הסרגל</>}</button>}
+        <div className={slim ? "flex justify-center py-1" : ""}><NoticeBell up compact={slim} /></div>
         <Menu up button={(p) => (
-          <button {...p} data-guide="nav.account" className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-start hover:bg-soft ${studio ? "justify-center" : ""}`} aria-label="חשבון והגדרות">
-            {avatar}{!studio && <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{user?.username ?? "חשבון והגדרות"}</span>}
+          <button {...p} data-guide="nav.account" className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-start hover:bg-soft ${slim ? "justify-center" : ""}`} aria-label="חשבון והגדרות">
+            {avatar}{!slim && <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{user?.username ?? "חשבון והגדרות"}</span>}
           </button>
         )}>{accountItems}</Menu>
       </aside>
@@ -115,7 +130,7 @@ export default function Layout() {
           </div>
         )}
         <main id="content" tabIndex={-1} className={full ? "flex min-h-0 flex-1 flex-col pb-[60px] lg:pb-0" : "page mx-auto outline-none w-full max-w-6xl flex-1 px-4 pt-6 sm:px-6 lg:pb-12 lg:pt-9 " + (open ? "pb-12" : "pb-24")}>
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center py-24"><Loader2 className="animate-spin text-brand" /></div>}><Outlet /></Suspense>
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center py-24"><Loader2 className="animate-spin text-brand" /></div>}>{limit ? <RestrictedPage feature={feature} limit={limit} /> : <Outlet />}</Suspense>
         </main>
         {open && <SiteFooter />}
       </div>

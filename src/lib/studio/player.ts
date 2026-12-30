@@ -107,7 +107,7 @@ subscribeStudio(() => {
   current = project; currentSources = sources;
   if (previous?.id !== project.id) return stop();
   mixer.update(project);
-  if (redrawn || previous.clips !== project.clips || previous.tracks !== project.tracks && previous.tracks.some((t, i) => t.duck !== project.tracks[i]?.duck || t.mute !== project.tracks[i]?.mute || t.role !== project.tracks[i]?.role || t.automation !== project.tracks[i]?.automation)) {
+  if (redrawn || previous.clips !== project.clips || previous.tracks !== project.tracks && previous.tracks.some((t, i) => t.duck !== project.tracks[i]?.duck || t.duckAttack !== project.tracks[i]?.duckAttack || t.duckRelease !== project.tracks[i]?.duckRelease || t.duckSensitivity !== project.tracks[i]?.duckSensitivity || t.mute !== project.tracks[i]?.mute || t.role !== project.tracks[i]?.role || t.automation !== project.tracks[i]?.automation)) {
     clearTimeout(resync);
     resync = setTimeout(() => { if (status === "playing") void start(0, true); }, 140);
   }

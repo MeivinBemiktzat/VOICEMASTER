@@ -5,7 +5,7 @@
   "trailingSlash": false,
   "rewrites": [
     { "source": "/api/google/callback", "destination": "/api/google?action=callback" },
-    { "source": "/(agent|narration|podcast|music|editor|history|settings|tools|phone|login|register|admin|updates|contact)", "destination": "/app.html" },
+    { "source": "/(agent|narration|podcast|story|voices|mix|cover|music|editor|history|settings|tools|phone|login|register|admin|updates|contact)", "destination": "/app.html" },
     { "source": "/settings/:category", "destination": "/app.html" }
   ]
 }

@@ -4,7 +4,7 @@ import { planToMidi, type MusicPlan } from "../lib/music";
 import { useAppStore } from "../lib/AppStore";
 import { useToast } from "../lib/ToastContext";
 import { errorMessage } from "../lib/useAiAction";
-import { decodeBlob } from "../lib/studio/engine";
+import { audioDuration } from "../lib/studio/longAudio";
 import { downloadBlob } from "../lib/studio/exporter";
 import MusicMaker from "../components/MusicMaker";
 import TrackCard from "../components/TrackCard";
@@ -18,7 +18,7 @@ export default function Music() {
     for (const file of Array.from(files ?? [])) {
       if (store.tracks.some((t) => t.kind === "music" && t.title === file.name.replace(/\.[^.]+$/, "") && t.blob.size === file.size)) { showToast(`${file.name} כבר נמצא בספרייה`); continue; }
       try {
-        const { duration } = await decodeBlob(file);
+        const duration = await audioDuration(file);
         await store.addTrack({ blob: file, duration, title: file.name.replace(/\.[^.]+$/, ""), voice: "קובץ מהמחשב", style: "", kind: "music", quiet: true });
       } catch (error) { showToast(`${file.name}: ${errorMessage(error)}`); }
     }
@@ -30,7 +30,7 @@ export default function Music() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <section className="card" aria-label="יצירת מוזיקה">
           <MusicMaker seconds={60} onReady={async (result, seconds) => {
-            const { duration } = await decodeBlob(result.blob).catch(() => ({ duration: seconds }));
+            const duration = await audioDuration(result.blob).catch(() => seconds);
             await store.addTrack({ blob: result.blob, duration, title: result.name, voice: "מוזיקה", style: "", kind: "music" });
             setLast(result.plan && { plan: result.plan, name: result.name }); showToast("המוזיקה מוכנה ונשמרה בספרייה", "success");
           }} />

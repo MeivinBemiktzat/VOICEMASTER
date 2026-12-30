@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { Track } from "../types";
 import { createSoundEffect } from "../sfx";
+import { loadSounds, soundBlob } from "../soundLibrary";
 import { composeMood, MOODS, renderMusic } from "../music";
 import { audioContext, decodeBlob, peaksOf, sourceBuffer } from "./engine";
 import { isLiveEffect } from "./effects";
@@ -13,7 +14,7 @@ import { PATTERN_PREFIX, projectEnd, type Clip } from "./types";
 
 /** פריט בדפדפן האולפן. אפשר להאזין לו, להוסיף אותו בלחיצה או לגרור אותו לציר. */
 export type BrowserItem =
-  | { type: "track" | "source" | "sfx" | "beat" | "mood" | "pattern" | "effect"; id: string; name: string }
+  | { type: "track" | "source" | "sound" | "sfx" | "beat" | "mood" | "pattern" | "effect"; id: string; name: string }
   | { type: "instrument"; id: string; name: string };
 /** קובצי שמע, וגם וידאו שממנו נלקח פס הקול. הסיומות עוזרות במכשירים שלא מזהים את סוג הקובץ. */
 export const MEDIA_FILES = "audio/*,video/mp4,video/webm,video/quicktime,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac";
@@ -35,7 +36,7 @@ async function itemBuffer(item: BrowserItem, tracks: Track[]): Promise<AudioBuff
   const key = itemKey(item);
   let promise = cache.get(key);
   if (!promise) {
-    promise = (async () => decodeBlob(item.type === "sfx" ? await createSoundEffect(item.id) : item.type === "mood" ? await renderMusic(composeMood(item.id, 14)) : tracks.find((t) => t.id === item.id)!.blob))();
+    promise = (async () => decodeBlob(item.type === "sound" ? await soundBlob(item.id) : item.type === "sfx" ? await createSoundEffect(item.id) : item.type === "mood" ? await renderMusic(composeMood(item.id, 14)) : tracks.find((t) => t.id === item.id)!.blob))();
     cache.set(key, promise); promise.catch(() => cache.delete(key));
     if (cache.size > 24) cache.delete(cache.keys().next().value!);
   }
@@ -66,6 +67,7 @@ export async function placeItem(item: BrowserItem, tracks: Track[], at: { start?
   const { sources, project } = studio.getStudio();
   if (item.type === "track") { const t = tracks.find((x) => x.id === item.id); if (!t) throw new Error("ההקלטה לא נמצאה."); return studio.addAudio({ blob: t.blob, name: t.title, kind: t.kind, origin: `track:${t.id}` }, at); }
   if (item.type === "source") { const s = sources.get(item.id); if (!s) throw new Error("הקובץ לא נמצא."); return studio.placeSource(s, at); }
+  if (item.type === "sound") return placeSound(item.id, at);
   if (item.type === "sfx") return studio.addAudio({ blob: await createSoundEffect(item.id), name: item.name, kind: "effect", origin: `sfx:${item.id}` }, { ...at, start: at.start ?? player.playhead() });
   if (item.type === "pattern") return studio.placePattern(item.id, at)[0];
   if (item.type === "beat") { const p = studio.addPattern({ ...beatPattern(item.id) }); return studio.placePattern(p.id, { ...at, repeat: 4 })[0]; }
@@ -83,6 +85,13 @@ export async function placeItem(item: BrowserItem, tracks: Track[], at: { start?
   }
   addInstrument(item.id);
   return null;
+}
+/** צליל מהמאגר. מנגינה מתחילה בתחילת הציר, וצליל קצר בסמן הנגינה. */
+export async function placeSound(id: string, at: { start?: number; trackId?: string } = {}): Promise<Clip> {
+  const sound = (await loadSounds()).find((s) => s.id === id);
+  if (!sound) throw new Error("הצליל לא נמצא במאגר.");
+  const music = sound.cat === "music";
+  return studio.addAudio({ blob: await soundBlob(id), name: sound.name, kind: music ? "music" : "effect", origin: `sound:${id}` }, { ...at, start: at.start ?? (music ? 0 : player.playhead()) });
 }
 export function addInstrument(preset: string, patch: Parameters<typeof makeChannel>[2] = {}) {
   const channel = makeChannel(preset, [], patch), pattern = studio.activePattern();

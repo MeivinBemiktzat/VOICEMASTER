@@ -16,6 +16,10 @@ const Studio = lazy(() => import("./pages/AudioEditor"));
 const History = lazy(() => import("./pages/History"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Tools = lazy(() => import("./pages/Tools"));
+const Story = lazy(() => import("./pages/Story"));
+const Voices = lazy(() => import("./pages/Voices"));
+const Mix = lazy(() => import("./pages/Mix"));
+const Cover = lazy(() => import("./pages/Cover"));
 const Phone = lazy(() => import("./pages/Phone"));
 const AuthPage = lazy(() => import("./pages/Auth"));
 const Admin = lazy(() => import("./pages/Admin"));
@@ -36,6 +40,10 @@ export default function App() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/settings/:category" element={<Settings />} />
         <Route path="/tools" element={<Tools />} />
+        <Route path="/story" element={<Story />} />
+        <Route path="/voices" element={<Voices />} />
+        <Route path="/mix" element={<Mix />} />
+        <Route path="/cover" element={<Cover />} />
         <Route path="/phone" element={<Phone />} />
         <Route path="/guide/keys" element={<KeysGuide />} />
         <Route path="/login" element={<AuthPage />} />

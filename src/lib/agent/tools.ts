@@ -4,12 +4,14 @@ import type { AgentHost, AgentTool, Schema, ToolContext } from "./types";
 import * as studio from "../studio/store";
 import * as edits from "../studio/edits";
 import * as player from "../studio/player";
-import { clipDuration, clipEnd, projectEnd, type Clip, type StudioTrack, type TrackRole } from "../studio/types";
+import { clipDuration, clipEnd, MAX_PROJECT_SECONDS, projectEnd, type Clip, type StudioTrack, type TrackRole } from "../studio/types";
 import { allEffects, effectDef, effectLabel, PRIMITIVE_TYPES, sanitizeNodes, saveCustomEffect } from "../studio/effects";
-import { downloadBlob, encodeBuffer, EXPORT_FORMATS, type ExportFormat } from "../studio/exporter";
+import { downloadBlob, EXPORT_FORMATS, type ExportFormat } from "../studio/exporter";
 import { decodeBlob, renderProject } from "../studio/engine";
 import { createMusic, MOODS, type MusicEngine } from "../music";
 import { createSoundEffect, SOUND_EFFECTS } from "../sfx";
+import { findSound, loadSounds, searchSounds, SOUND_CATEGORIES, type SoundCategory } from "../soundLibrary";
+import { placeSound } from "../studio/browser";
 import { geminiTextCall, getSelectedTtsModel, transcribeAudio } from "../gemini";
 import { getVoicesForTtsModel, localizeVoiceOptions, styleInstruction } from "../catalogs";
 import { elevenSound, listElevenVoices } from "../elevenlabs";
@@ -20,6 +22,7 @@ import { notify } from "../notify";
 import { quotaDay } from "../usage";
 import { findRecording } from "./recordings";
 import { moreTools } from "./moreTools";
+import { creativeTools } from "./creativeTools";
 import { encodeWavChannels } from "../audio/wav";
 import { resample } from "../studio/dsp";
 
@@ -111,10 +114,10 @@ async function beforeSpeech(text: string, voice: string, ctx: ToolContext) {
 const speechProgress = (ctx: ToolContext) => (p: SpeechProgress) => ctx.progress(p.message, p.fraction ?? (p.startedAt && p.expectedMs ? Math.min(0.95, (Date.now() - p.startedAt) / p.expectedMs) : undefined));
 const placement = { add_to_studio: bool("להוסיף לציר הזמן באולפן. ברירת מחדל true"), start: num("זמן התחלה בציר בשניות. ברירת מחדל: אחרי הקליפ האחרון בערוץ") };
 
-async function placeTrack(host: AgentHost, item: { blob: Blob; title: string; voice: string; style: string; kind: "narration" | "podcast" | "music"; duration?: number; sourceText?: string; model?: string }, args: any) {
+async function placeTrack(host: AgentHost, item: { blob: Blob; title: string; voice: string; style: string; kind: "narration" | "podcast" | "music" | "story"; duration?: number; sourceText?: string; timing?: number[]; model?: string }, args: any) {
   const saved = await host.addTrack(item);
   if (args.add_to_studio === false) return { library_id: short(saved.id), title: saved.title, duration: item.duration && round(item.duration) };
-  const clip = await studio.addAudio({ blob: item.blob, name: item.title, kind: item.kind, origin: `track:${saved.id}` }, { start: args.start === undefined ? undefined : clampTo(args.start, 0, 3600) });
+  const clip = await studio.addAudio({ blob: item.blob, name: item.title, kind: item.kind, origin: `track:${saved.id}` }, { start: args.start === undefined ? undefined : clampTo(args.start, 0, MAX_PROJECT_SECONDS) });
   return { library_id: short(saved.id), clip_id: short(clip.id), clip: describeClip(clip) };
 }
 
@@ -144,7 +147,7 @@ export const builtInTools: AgentTool[] = [
       if (category === "styles") return h.allStyles.filter((s) => pick(`${s.value} ${s.label}`)).map((s) => ({ value: s.value, label: s.label }));
       if (category === "effects") return allEffects().filter((e) => pick(`${e.value} ${e.label}`)).map((e) => ({ value: e.value, label: e.label }));
       if (category === "moods") return MOODS.map((m) => ({ value: m.id, label: m.label, tempo: m.tempo }));
-      return SOUND_EFFECTS;
+      return Promise.all([loadSounds()]).then(([all]) => searchSounds(all, q).slice(0, 80).map((s) => ({ id: s.id, name: s.name, seconds: s.seconds })));
     },
   },
   {
@@ -174,7 +177,7 @@ export const builtInTools: AgentTool[] = [
       const result = await narrate(text, styleInstruction(h.allStyles, style), voice, { ...h.apiOpts, signal, onProgress: speechProgress(ctx) });
       // קול שהמשתמש ביקש והצליח נשאר הקול הנוכחי גם להמשך.
       if (args.voice) host().setVoice(voice);
-      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, title: String(args.title || text.slice(0, 40)), voice, style, kind: "narration", sourceText: text, model: speechModel(providerOf(voice)) }, args)), ...(result.notice ? { notice: result.notice } : {}) };
+      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, timing: result.timing, title: String(args.title || text.slice(0, 40)), voice, style, kind: "narration", sourceText: text, model: speechModel(providerOf(voice)) }, args)), ...(result.notice ? { notice: result.notice } : {}) };
     },
   },
   {
@@ -189,14 +192,14 @@ export const builtInTools: AgentTool[] = [
       const script = String(args.script || await geminiTextCall(prompts.podcastScript(String(args.topic), a, b, podcastLength(args.minutes ? clampTo(args.minutes, 1, 20) : undefined)), { ...h.apiOpts, signal }));
       await beforeSpeech(script, voices[0], ctx);
       const result = await narrateDialogue(script, styleInstruction(h.allStyles, style), [{ name: a, voice: voices[0] }, { name: b, voice: voices[1] }], { ...h.apiOpts, signal, onProgress: speechProgress(ctx) });
-      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, title: String(args.title || (args.topic ? `פודקאסט: ${String(args.topic).slice(0, 40)}` : "פודקאסט")), voice: voices.join(" / "), style, kind: "podcast", sourceText: script, model: speechModel(providerOf(voices[0])) }, args)), ...(args.script ? {} : { script_opening: script.slice(0, 400) }), ...(result.notice ? { notice: result.notice } : {}) };
+      return { ...(await placeTrack(host(), { blob: result.blob, duration: result.duration, timing: result.timing, title: String(args.title || (args.topic ? `פודקאסט: ${String(args.topic).slice(0, 40)}` : "פודקאסט")), voice: voices.join(" / "), style, kind: "podcast", sourceText: script, model: speechModel(providerOf(voices[0])) }, args)), ...(args.script ? {} : { script_opening: script.slice(0, 400) }), ...(result.notice ? { notice: result.notice } : {}) };
     },
   },
   {
     name: "create_music", label: "יוצר מוזיקת רקע", description: "יוצר מוזיקת רקע אינסטרומנטלית. engine=mood מהיר, חינמי ולא תלוי במכסה. engine=gemini מלחין לפי brief. engine=lyria (Google) ו-engine=eleven (ElevenLabs) איכותיים יותר ועולים כסף, השתמש בהם רק אם המשתמש ביקש. בערוץ מוזיקה פעילה הנמכה אוטומטית בזמן דיבור.",
     parameters: obj({ engine: str("מנוע", ["mood", "gemini", "lyria", "eleven"]), mood: str("מצב רוח", MOODS.map((m) => m.id)), brief: str("תיאור המוזיקה, לכל מנוע מלבד mood"), seconds: num("אורך בשניות. אם חסר: לאורך כל הפרויקט"), title: str("שם"), ...placement }),
     run: async (args, { host, signal, progress }) => {
-      const h = host(), end = projectEnd(studio.getStudio().project), start = args.start === undefined ? 0 : clampTo(args.start, 0, 3600);
+      const h = host(), end = projectEnd(studio.getStudio().project), start = args.start === undefined ? 0 : clampTo(args.start, 0, MAX_PROJECT_SECONDS);
       const seconds = args.seconds ? clampTo(args.seconds, 8, 600) : end - start > 1 ? Math.min(600, Math.max(8, end - start + 1.5)) : 60;
       progress("מלחין ומעבד");
       const engine = (args.engine || (args.brief && !args.mood ? "gemini" : "mood")) as MusicEngine;
@@ -206,12 +209,22 @@ export const builtInTools: AgentTool[] = [
     },
   },
   {
-    name: "add_sound_effect", label: "מוסיף אפקט קולי", description: "מוסיף אפקט קולי לציר הזמן.",
-    parameters: obj({ name: str("שם האפקט", SOUND_EFFECTS), start: num("זמן בשניות"), seconds: num("אורך") }, ["name", "start"]),
-    run: async ({ name, start, seconds }) => {
-      if (!SOUND_EFFECTS.includes(name)) throw new Error(`אפקט לא מוכר. הזמינים: ${SOUND_EFFECTS.join(", ")}`);
-      const clip = await studio.addAudio({ blob: await createSoundEffect(name, seconds), name, kind: "effect" }, { start: clampTo(start, 0, 3600) });
-      return { clip_id: short(clip.id), clip: describeClip(clip) };
+    name: "search_sounds", label: "מחפש במאגר הצלילים", description: "מחפש במאגר של מאות צלילים מוקלטים ומנגינות: טלפון, התראות, אווירות רקע, פתיחים, מעברים, דלתות, טבע ועוד. מחזיר מזהים ל-add_sound_effect.",
+    parameters: obj({ query: str("מילה או שתיים בעברית, למשל גשם או צלצול טלפון"), category: str("קטגוריה", Object.keys(SOUND_CATEGORIES)) }),
+    run: async ({ query, category }) => {
+      const cat = category in SOUND_CATEGORIES ? (category as SoundCategory) : undefined, hits = searchSounds(await loadSounds(), String(query || ""), cat);
+      return { total: hits.length, sounds: hits.slice(0, 40).map((s) => ({ id: s.id, name: s.name, category: SOUND_CATEGORIES[s.cat], seconds: s.seconds })) };
+    },
+  },
+  {
+    name: "add_sound_effect", label: "מוסיף צליל", description: "מוסיף לציר צליל מוקלט או מנגינה מהמאגר, לפי מזהה מ-search_sounds או לפי תיאור קצר בעברית.",
+    parameters: obj({ name: str("מזהה, שם או תיאור קצר, למשל: פתיחת דלת"), start: num("זמן בשניות"), seconds: num("אורך מרבי. חסר: הצליל המלא"), volume_percent: num("עוצמה, 100 = מקור. לאווירת רקע מתאים 30 עד 50") }, ["name", "start"]),
+    run: async ({ name, start, seconds, volume_percent }) => {
+      const at = clampTo(start, 0, MAX_PROJECT_SECONDS), sound = await findSound(String(name));
+      if (!sound && !SOUND_EFFECTS.includes(name)) throw new Error(`לא נמצא במאגר צליל שמתאים ל"${name}". נסה search_sounds עם מילה אחרת.`);
+      const clip = sound ? await placeSound(sound.id, { start: at }) : await studio.addAudio({ blob: await createSoundEffect(name, seconds), name, kind: "effect" }, { start: at });
+      if (seconds || volume_percent !== undefined) studio.updateClips([clip.id], (c) => ({ ...(seconds && sound ? { length: Math.min(c.length, clampTo(seconds, 0.05, 600)), fadeOut: Math.min(0.4, clampTo(seconds, 0.05, 600) / 4) } : {}), ...(volume_percent !== undefined ? { gain: clampTo(volume_percent, 0, 400) / 100 } : {}) }), "התאמת צליל");
+      return { clip_id: short(clip.id), clip: describeClip(resolveClips([clip.id])[0]), ...(sound ? { source: `${sound.title}, ${sound.by} (CC0)` } : {}) };
     },
   },
   {
@@ -221,7 +234,7 @@ export const builtInTools: AgentTool[] = [
       const h = host();
       if (!h.apiOpts.elevenKey) throw new Error("אין מפתח ElevenLabs. אפשר להשתמש ב-add_sound_effect בלי מפתח.");
       const blob = await elevenSound(String(a.description), a.seconds ? clampTo(a.seconds, 0.5, 30) : undefined, { ...h.apiOpts, signal }), { duration } = await decodeBlob(blob), saved = await h.addTrack({ blob, duration, title: String(a.title).slice(0, 60), voice: "אפקט קולי", style: "", kind: "audio" });
-      const clip = await studio.addAudio({ blob, name: saved.title, kind: "effect", origin: `track:${saved.id}` }, { start: a.start === undefined ? undefined : clampTo(a.start, 0, 3600) });
+      const clip = await studio.addAudio({ blob, name: saved.title, kind: "effect", origin: `track:${saved.id}` }, { start: a.start === undefined ? undefined : clampTo(a.start, 0, MAX_PROJECT_SECONDS) });
       return { library_id: short(saved.id), clip_id: short(clip.id), clip: describeClip(clip) };
     },
   },
@@ -230,7 +243,7 @@ export const builtInTools: AgentTool[] = [
     parameters: obj({ recording: str("מזהה או שם ההקלטה"), start: num("זמן בשניות"), track: trackArg }, ["recording"]),
     run: async ({ recording, start, track }, { host }) => {
       const item = findRecording(host().tracks, recording);
-      const clip = await studio.addAudio({ blob: item.blob, name: item.title, kind: item.kind, origin: `track:${item.id}` }, { start: start === undefined ? undefined : clampTo(start, 0, 3600), trackId: track ? resolveTrack(track).id : undefined });
+      const clip = await studio.addAudio({ blob: item.blob, name: item.title, kind: item.kind, origin: `track:${item.id}` }, { start: start === undefined ? undefined : clampTo(start, 0, MAX_PROJECT_SECONDS), trackId: track ? resolveTrack(track).id : undefined });
       return { clip_id: short(clip.id), clip: describeClip(clip) };
     },
   },
@@ -239,7 +252,7 @@ export const builtInTools: AgentTool[] = [
     parameters: obj({ clips: clipsArg, start: num("מיקום חדש בשניות (לקליפ הראשון. השאר זזים איתו)"), move_by: num("הזזה יחסית בשניות"), track: trackArg, volume_percent: num("0 עד 400, 100 = מקור"), speed: num("0.5 עד 2"), keep_pitch: bool("לשמור על גובה הקול בשינוי מהירות"), pitch: num("חצאי טונים, ‎-12 עד 12"), fade_in: num("שניות"), fade_out: num("שניות"), muted: bool("השתקה"), name: str("שם חדש") }, ["clips"]),
     run: (args) => {
       const chosen = resolveClips(args.clips), base = Math.min(...chosen.map((c) => c.start));
-      const shift = args.start !== undefined ? clampTo(args.start, 0, 3600) - base : args.move_by !== undefined ? Math.max(-base, clampTo(args.move_by, -3600, 3600)) : 0;
+      const shift = args.start !== undefined ? clampTo(args.start, 0, MAX_PROJECT_SECONDS) - base : args.move_by !== undefined ? Math.max(-base, clampTo(args.move_by, -MAX_PROJECT_SECONDS, MAX_PROJECT_SECONDS)) : 0;
       const trackId = args.track ? resolveTrack(args.track).id : undefined;
       studio.updateClips(chosen.map((c) => c.id), (c) => ({
         start: c.start + shift, ...(trackId ? { trackId } : {}),
@@ -270,7 +283,7 @@ export const builtInTools: AgentTool[] = [
     name: "split_clips", label: "מפצל קליפים", description: "מפצל בנקודת זמן על הציר את הקליפים שצוינו, או את כל מה שנמצא שם.",
     parameters: obj({ time: num("זמן בשניות"), clips: clipsArg }, ["time"]),
     run: ({ time, clips }) => {
-      const count = studio.split(clampTo(time, 0, 3600), clips ? clipIds(clips) : []);
+      const count = studio.split(clampTo(time, 0, MAX_PROJECT_SECONDS), clips ? clipIds(clips) : []);
       if (!count) throw new Error("אין קליפ בנקודה הזו.");
       return { split: count, right_parts: studio.getStudio().selection.map(short), clips: studio.getStudio().project.clips.map(describeClip) };
     },
@@ -284,7 +297,7 @@ export const builtInTools: AgentTool[] = [
     name: "delete_range", label: "מוחק טווח זמן", description: "חותך ומוחק קטע זמן, למשל טעות או משפט מיותר.",
     parameters: obj({ start: num("שניות"), end: num("שניות"), track: trackArg, ripple: bool("לצמצם את הרווח. ברירת מחדל true") }, ["start", "end"]),
     run: ({ start, end, track, ripple }) => {
-      const a = clampTo(start, 0, 3600), b = clampTo(end, 0, 3600);
+      const a = clampTo(start, 0, MAX_PROJECT_SECONDS), b = clampTo(end, 0, MAX_PROJECT_SECONDS);
       if (b <= a) throw new Error("סוף הטווח חייב להיות אחרי ההתחלה.");
       studio.commit("מחיקת טווח", (p) => edits.deleteRange(p, a, b, track ? resolveTrack(track).id : null, ripple !== false));
       return summary();
@@ -292,7 +305,7 @@ export const builtInTools: AgentTool[] = [
   },
   {
     name: "keep_range", label: "חותך לטווח", description: "משאיר רק את הטווח שצוין ומוחק את כל השאר.", parameters: obj({ start: num("שניות"), end: num("שניות") }, ["start", "end"]),
-    run: ({ start, end }) => { const a = clampTo(start, 0, 3600), b = clampTo(end, 0, 3600); if (b <= a) throw new Error("טווח לא תקין."); studio.commit("חיתוך לטווח", (p) => edits.keepRange(p, a, b)); return summary(); },
+    run: ({ start, end }) => { const a = clampTo(start, 0, MAX_PROJECT_SECONDS), b = clampTo(end, 0, MAX_PROJECT_SECONDS); if (b <= a) throw new Error("טווח לא תקין."); studio.commit("חיתוך לטווח", (p) => edits.keepRange(p, a, b)); return summary(); },
   },
   { name: "duplicate_clips", label: "משכפל קליפים", description: "משכפל קליפים ומציב את העותקים אחריהם.", parameters: obj({ clips: clipsArg }, ["clips"]), run: ({ clips }) => studio.duplicate(clipIds(clips)).map(describeClip) },
   { name: "merge_clips", label: "ממזג קליפים", description: "ממזג כמה קליפים לקליפ אחד, כולל האפקטים.", parameters: obj({ clips: clipsArg }, ["clips"]), run: async ({ clips }) => describeClip(await studio.merge(clipIds(clips))) },
@@ -302,10 +315,10 @@ export const builtInTools: AgentTool[] = [
     run: ({ clips, min_gap }) => ({ seconds_removed: round(studio.removeSilence(clipIds(clips), min_gap === undefined ? 0.6 : clampTo(min_gap, 0.2, 10))), ...summary() }),
   },
   { name: "crossfade_clips", label: "יוצר מעבר הדרגתי", description: "יוצר מעבר רך בין קליפים סמוכים באותו ערוץ.", parameters: obj({ clips: clipsArg, seconds: num("משך המעבר") }, ["clips"]), run: ({ clips, seconds }) => { studio.crossfadeClips(clipIds(clips), seconds === undefined ? 0.6 : clampTo(seconds, 0.05, 10)); return summary(); } },
-  { name: "fit_music", label: "מתאים את אורך המוזיקה", description: "מאריך בלולאה או מקצר מוזיקה לאורך הקריינות, עם דעיכה בסוף.", parameters: obj({ clip: str('מזהה הקליפ, או "music"'), end: num("זמן סיום. אם חסר: סוף הקריינות") }), run: ({ clip, end }) => { studio.fitToProject(clipIds([clip || "music"])[0], end === undefined ? undefined : clampTo(end, 1, 3600)); return summary(); } },
+  { name: "fit_music", label: "מתאים את אורך המוזיקה", description: "מאריך בלולאה או מקצר מוזיקה לאורך הקריינות, עם דעיכה בסוף.", parameters: obj({ clip: str('מזהה הקליפ, או "music"'), end: num("זמן סיום. אם חסר: סוף הקריינות") }), run: ({ clip, end }) => { studio.fitToProject(clipIds([clip || "music"])[0], end === undefined ? undefined : clampTo(end, 1, MAX_PROJECT_SECONDS)); return summary(); } },
   {
     name: "edit_track", label: "מכוון ערוץ", description: "משנה הגדרות ערוץ במיקסר. שלח רק את מה שיש לשנות.",
-    parameters: obj({ track: trackArg, name: str("שם חדש"), volume_percent: num("0 עד 150"), pan: num("‎-1 שמאל עד 1 ימין"), mute: bool("השתקה"), solo: bool("סולו"), low: num("בס בדציבלים, ‎-15 עד 15"), mid: num("אמצע"), high: num("גבוהים"), compress: num("דחיסה 0 עד 1"), reverb: num("הדהוד 0 עד 1"), duck_db: num("הנמכה אוטומטית בזמן דיבור, 0 (כבוי) עד 30") }, ["track"]),
+    parameters: obj({ track: trackArg, name: str("שם חדש"), volume_percent: num("0 עד 150"), pan: num("‎-1 שמאל עד 1 ימין"), mute: bool("השתקה"), solo: bool("סולו"), low: num("בס בדציבלים, ‎-15 עד 15"), mid: num("אמצע"), high: num("גבוהים"), compress: num("דחיסה 0 עד 1"), reverb: num("הדהוד 0 עד 1"), duck_db: num("הנמכה אוטומטית בזמן דיבור, 0 (כבוי) עד 30"), duck_attack: num("זמן הירידה של המוזיקה בשניות, 0.05 עד 2"), duck_release: num("זמן החזרה לעוצמה המלאה בשניות, 0.1 עד 5"), duck_sensitivity: num("רגישות לדיבור 0 עד 100. ברירת מחדל 50") }, ["track"]),
     run: (args) => {
       const track = resolveTrack(args.track), patch: Partial<StudioTrack> = {};
       if (args.name) patch.name = String(args.name);
@@ -316,6 +329,9 @@ export const builtInTools: AgentTool[] = [
       for (const band of ["low", "mid", "high"] as const) if (args[band] !== undefined) patch[band] = clampTo(args[band], -15, 15);
       for (const key of ["compress", "reverb"] as const) if (args[key] !== undefined) patch[key] = clampTo(args[key], 0, 1);
       if (args.duck_db !== undefined) patch.duck = Math.abs(clampTo(args.duck_db, -30, 30));
+      if (args.duck_attack !== undefined) patch.duckAttack = clampTo(args.duck_attack, 0.05, 2);
+      if (args.duck_release !== undefined) patch.duckRelease = clampTo(args.duck_release, 0.1, 5);
+      if (args.duck_sensitivity !== undefined) patch.duckSensitivity = clampTo(args.duck_sensitivity, 0, 100) / 100;
       studio.updateTrack(track.id, patch);
       return { track: track.name, changed: patch };
     },
@@ -327,8 +343,8 @@ export const builtInTools: AgentTool[] = [
     name: "playback", label: "שולט בהשמעה", description: "מנגן, עוצר או קופץ לזמן.", parameters: obj({ action: str("פעולה", ["play", "stop", "seek"]), time: num("זמן בשניות") }, ["action"]),
     run: async ({ action, time }) => {
       if (action === "stop") player.stop();
-      else if (action === "seek") player.seek(clampTo(time, 0, 3600));
-      else { if (!studio.getStudio().project.clips.length) throw new Error("אין מה לנגן: הפרויקט ריק."); await player.play(time === undefined ? undefined : clampTo(time, 0, 3600)); }
+      else if (action === "seek") player.seek(clampTo(time, 0, MAX_PROJECT_SECONDS));
+      else { if (!studio.getStudio().project.clips.length) throw new Error("אין מה לנגן: הפרויקט ריק."); await player.play(time === undefined ? undefined : clampTo(time, 0, MAX_PROJECT_SECONDS)); }
       return { status: player.playbackStatus() };
     },
   },
@@ -336,13 +352,12 @@ export const builtInTools: AgentTool[] = [
     name: "export_mix", label: "מייצא קובץ", description: "מעבד את כל המיקס לקובץ. destination=download מוריד למחשב, library שומר בספרייה.",
     parameters: obj({ destination: str("יעד", ["download", "library"]), format: str("פורמט: phone הוא WAV מונו 8kHz למערכות טלפוניות", ["wav", "mp3", "phone"]), title: str("שם הקובץ"), start: num("תחילת טווח"), end: num("סוף טווח") }, ["destination"]),
     run: async ({ destination, format, title, start, end }, { host, progress }) => {
-      const { project } = studio.getStudio(), range = start !== undefined || end !== undefined ? { start: clampTo(start ?? 0, 0, 3600), end: clampTo(end ?? projectEnd(project), 0, 3600) } : null;
-      const buffer = await studio.renderMix(range), kind = (EXPORT_FORMATS.find((f) => f.value === format) ?? EXPORT_FORMATS[0]), name = String(title || project.name);
-      progress("מקודד");
-      const blob = await encodeBuffer(buffer, kind.value as ExportFormat);
-      if (destination === "library") { const t = await host().addTrack({ blob, title: name, voice: "מיקס", style: kind.label, kind: "mix", duration: buffer.duration }); return { library_id: short(t.id), duration: round(buffer.duration) }; }
+      const { project } = studio.getStudio(), range = start !== undefined || end !== undefined ? { start: clampTo(start ?? 0, 0, MAX_PROJECT_SECONDS), end: clampTo(end ?? projectEnd(project), 0, MAX_PROJECT_SECONDS) } : null;
+      const kind = (EXPORT_FORMATS.find((f) => f.value === format) ?? EXPORT_FORMATS[0]), name = String(title || project.name);
+      const { blob, duration } = await studio.renderMix(kind.value as ExportFormat, range, progress);
+      if (destination === "library") { const t = await host().addTrack({ blob, title: name, voice: "מיקס", style: kind.label, kind: "mix", duration }); return { library_id: short(t.id), duration: round(duration) }; }
       downloadBlob(blob, `${name}.${kind.extension}`);
-      return { file: `${name}.${kind.extension}`, duration: round(buffer.duration), size_kb: Math.round(blob.size / 1024) };
+      return { file: `${name}.${kind.extension}`, duration: round(duration), size_kb: Math.round(blob.size / 1024) };
     },
   },
   { name: "split_by_silence", label: "מפצל לפי הפסקות", description: "מפצל קליפים באמצע כל הפסקה בדיבור, לעריכה משפט אחר משפט.", parameters: obj({ clips: clipsArg }), run: ({ clips }) => ({ cuts: studio.splitBySilence(clipIds(clips)), ...summary() }) },
@@ -393,6 +408,7 @@ export const builtInTools: AgentTool[] = [
   ...studioTools,
   ...siteTools,
   ...moreTools,
+  ...creativeTools,
 ];
 
 export async function runTool(tools: AgentTool[], name: string, args: unknown, ctx: ToolContext): Promise<unknown> {

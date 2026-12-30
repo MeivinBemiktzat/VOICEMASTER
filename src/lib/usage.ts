@@ -108,11 +108,9 @@ export function estimateMs(provider: Provider, model: string, units: number[], p
 }
 
 // ───────────── נתוני שימוש לממשק הניהול ─────────────
-// נשלחים רק ממשתמש מחובר שלא כיבה זאת, משויכים לחשבון שלו, ומכילים מספרים בלבד.
+// נשלחים ממשתמש מחובר, משויכים לחשבון שלו, ומכילים מספרים בלבד. הדבר כתוב בעמוד האודות.
 
-const SHARE = "voicemaster_share_usage", LOCAL = "voicemaster_usage_log";
-export const sharesUsage = () => { try { return localStorage.getItem(SHARE) !== "false"; } catch { return false; } };
-export const setSharesUsage = (value: boolean) => { save(SHARE, value); if (!value) queue = []; changed(); };
+const LOCAL = "voicemaster_usage_log";
 let queue: UsageEvent[] = [], timer: ReturnType<typeof setTimeout> | undefined, signedIn = false;
 export const setUsageAccount = (value: boolean) => { signedIn = value; if (!value) queue = []; };
 
@@ -121,7 +119,7 @@ export const localUsage = (month = new Date().toISOString().slice(0, 7)): LocalU
 
 export function flushUsage(leaving = false) {
   clearTimeout(timer); timer = undefined;
-  if (!queue.length || !signedIn || !sharesUsage()) return;
+  if (!queue.length || !signedIn) return;
   const body = JSON.stringify({ events: queue.splice(0, 100) });
   if (leaving && navigator.sendBeacon?.("/api/events", new Blob([body], { type: "application/json" }))) return;
   void fetch("/api/events", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => undefined);
@@ -133,7 +131,7 @@ export function recordEvent(event: UsageEvent) {
   enqueue(event);
 }
 function enqueue(event: UsageEvent) {
-  if (!signedIn || !sharesUsage()) return;
+  if (!signedIn) return;
   queue.push(event);
   if (queue.length >= 40) flushUsage(); else timer ??= setTimeout(() => flushUsage(), 30_000);
 }

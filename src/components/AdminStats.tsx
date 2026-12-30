@@ -84,7 +84,7 @@ export default function AdminStats({ people, load }: { people: Person[]; load: (
       <Card title="לפי מודל">{detail(data.models, modelName)}</Card>
       <Card title="שגיאות נפוצות"><Table head={["פעולה", "ספק", "סיבה", "כמות"]} rows={data.errors.map((e) => { const [kind, provider, why] = e.key.split("|"); return [KIND[kind] ?? kind, PROVIDER[provider] ?? provider, ERROR[why] ?? why, num(e.n)]; })} /></Card>
       <Card title="המשתמשים הפעילים"><Table head={["משתמש", "פעולות", "שמע", "תווים", "שגיאות", "עלות", "ימים פעילים", "פעילות אחרונה"]} rows={data.users.map((u) => [name(u.userId), num(u.n), long(u.seconds), num(u.chars), num(u.errors), usd(u.cost), num(u.days), u.last ? new Date(u.last).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) : ""])} /></Card>
-      <p className="text-xs leading-5 text-mute">הנתונים נאספים ממשתמשים מחוברים שלא כיבו את שיתוף נתוני השימוש, ואינם כוללים טקסטים או הקלטות. העלויות הן הערכה לפי מחירון הספקים.</p>
+      <p className="text-xs leading-5 text-mute">הנתונים נאספים מכל המשתמשים המחוברים, ואינם כוללים טקסטים או הקלטות. העלויות הן הערכה לפי מחירון הספקים.</p>
     </div>
   );
 }

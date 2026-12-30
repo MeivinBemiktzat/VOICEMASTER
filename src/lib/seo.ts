@@ -18,7 +18,7 @@ export const PUBLIC: Record<string, PageMeta> = {
 };
 /** עמודי העבודה והחשבון. הם פתוחים לשימוש, אבל אין בהם תוכן לתוצאות החיפוש. */
 export const APP: Record<string, string> = {
-  "/agent": "הסוכן האישי", "/narration": "הפקת קריינות", "/podcast": "הפקת פודקאסט", "/music": "מוזיקה", "/editor": "האולפן", "/history": "הספרייה", "/settings": "הגדרות", "/tools": "תמלול וכלי שמע",
+  "/agent": "הסוכן האישי", "/narration": "הפקת קריינות", "/podcast": "הפקת פודקאסט", "/story": "סיפורים", "/voices": "עיצוב קולות", "/mix": "קריינות על מוזיקה", "/cover": "MP3 עם עטיפה", "/music": "מוזיקה", "/editor": "האולפן", "/history": "הספרייה", "/settings": "הגדרות", "/tools": "תמלול וכלי שמע",
   "/phone": "מערכת טלפונית", "/login": "התחברות", "/register": "יצירת חשבון", "/admin": "ממשק ניהול", "/updates": "עדכונים", "/contact": "יצירת קשר",
 };
 

@@ -171,10 +171,10 @@ export function loudnessGain(ch: Channels, rate: number, targetDb = -18, ceiling
 }
 
 /** מוצא קטעי פעילות מתוך פסגות. משמש להסרת שקטים ולהנמכת מוזיקה. */
-export function activeRegions(peaks: ArrayLike<number>, perSecond: number, options: { threshold?: number; minGap: number; pad: number; minLength?: number }): Array<[number, number]> {
+export function activeRegions(peaks: ArrayLike<number>, perSecond: number, options: { threshold?: number; /** הכפלת סף הרגישות */ scale?: number; minGap: number; pad: number; minLength?: number }): Array<[number, number]> {
   let max = 0;
   for (let i = 0; i < peaks.length; i++) max = Math.max(max, peaks[i]);
-  const threshold = options.threshold ?? Math.max(0.008, max * 0.045);
+  const threshold = options.threshold ?? Math.max(0.008, max * 0.045) * (options.scale ?? 1);
   const regions: Array<[number, number]> = [];
   for (let i = 0; i < peaks.length; i++) {
     if (peaks[i] < threshold) continue;

@@ -7,7 +7,7 @@ import { useAiAction } from "../lib/useAiAction";
 import { useVoices } from "../hooks/useVoices";
 import { DEVICE_MODELS, ENGINES, engineReady, getDeviceModel, getEngine, GROQ_MODELS, getGroqModel, hasWebGpu, LANGUAGES, setDeviceModel, setEngine, setGroqModel, toSpeechPcm, toSrt, toVtt, transcribe, type TimedText, type TranscribeEngine } from "../lib/transcribe";
 import { elevenChangeVoice, elevenIsolate, elevenSound } from "../lib/elevenlabs";
-import { decodeBlob } from "../lib/studio/engine";
+import { audioDuration } from "../lib/studio/longAudio";
 import { openInStudio } from "../lib/studio/store";
 import { downloadBlob } from "../lib/studio/exporter";
 import { notify } from "../lib/notify";
@@ -40,7 +40,7 @@ export default function Tools() {
     const samples = await toSpeechPcm(file.blob);
     return transcribe(engine, samples, { ...apiOpts, signal, language: language || undefined, onProgress: (p) => { text.setProgress({ done: 0, total: 0, message: p.message, fraction: p.fraction }); } });
   }, (r) => { if (!r.text) return toast("לא זוהה דיבור בהקלטה"); setResult({ ...r, name: file.name }); notify({ type: "speech", title: "התמלול מוכן", body: file.name, href: "/tools" }); }); };
-  const save = async (blob: Blob, title: string, voiceId: string, model: string) => { const { duration } = await decodeBlob(blob); await store.addTrack({ blob, duration, title, voice: voiceId, style: "", kind: "audio", model }); toast("הקובץ מוכן ונשמר בספרייה", "success"); };
+  const save = async (blob: Blob, title: string, voiceId: string, model: string) => { const duration = await audioDuration(blob); await store.addTrack({ blob, duration, title, voice: voiceId, style: "", kind: "audio", model }); toast("הקובץ מוכן ונשמר בספרייה", "success"); };
   const isolate = () => file && void audio.run("isolate", (signal) => elevenIsolate(file.blob, { ...apiOpts, signal }), (b) => save(b, `${file.name} (נקי מרעש)`, "", "audio-isolation"));
   const change = () => file && voice && void audio.run("voice", (signal) => elevenChangeVoice(file.blob, voice, { ...apiOpts, signal }), (b) => save(b, `${file.name} (קול אחר)`, voice, "eleven_voice_changer_v2"));
   const createSound = () => void sound.run("sound", (signal) => elevenSound(prompt.trim(), seconds || undefined, { ...apiOpts, signal }, loop), (b) => save(b, prompt.trim().slice(0, 50), "", "eleven_text_to_sound_v3"));

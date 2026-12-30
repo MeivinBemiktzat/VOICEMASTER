@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from "lucide-react";
+import { getPlayhead, onAutoplay, onSeek, setPlayhead, takeAutoplay } from "../lib/playhead";
 import { formatTime } from "./ui";
 
 const BARS = 72, SPEEDS = [1, 1.25, 1.5, 2, 0.75];
@@ -14,6 +15,7 @@ function loadPeaks(id: string, blob: Blob): Promise<number[]> {
   const known = cache.get(id);
   if (known) return Promise.resolve(known);
   const next = queue.then(async () => {
+    if (blob.size > 6_000_000) { const { audioPeaks } = await import("../lib/studio/longAudio"), { peaks: fine } = await audioPeaks(blob, 10), step = fine.length / BARS, bars = Array.from({ length: BARS }, (_, i) => { let sum = 0, n = 0; for (let j = Math.floor(i * step); j < (i + 1) * step && j < fine.length; j++) { sum += fine[j]; n++; } return n ? sum / n : 0; }), most = Math.max(...bars, 1e-4), long = bars.map((v) => Math.max(0.06, (v / most) ** 0.7)); cache.set(id, long); return long; }
     const buffer = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await blob.arrayBuffer()), data = buffer.getChannelData(0), size = Math.max(1, Math.floor(data.length / BARS));
     const raw = Array.from({ length: BARS }, (_, i) => { let sum = 0; for (let j = i * size; j < (i + 1) * size; j += 4) sum += Math.abs(data[j] || 0); return sum / (size / 4); }), top = Math.max(...raw, 1e-4), peaks = raw.map((v) => Math.max(0.06, (v / top) ** 0.7));
     cache.set(id, peaks);
@@ -31,7 +33,7 @@ export default function AudioPlayer({ id, src, blob, duration = 0, title, compac
   useEffect(() => { setLength(duration); setTime(0); setFailed(false); }, [src, duration]);
   useEffect(() => () => { if (active === audio.current) active = null; }, []);
   useEffect(() => {
-    if (peaks || !blob || blob.size > 60_000_000 || !root.current) return;
+    if (peaks || !blob || blob.size > 600_000_000 || !root.current) return;
     const watch = new IntersectionObserver(([entry]) => { if (!entry.isIntersecting) return; watch.disconnect(); loadPeaks(id, blob).then(setPeaks, () => undefined); });
     watch.observe(root.current);
     return () => watch.disconnect();
@@ -40,10 +42,14 @@ export default function AudioPlayer({ id, src, blob, duration = 0, title, compac
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
-    const step = () => { if (audio.current) setTime(audio.current.currentTime); raf = requestAnimationFrame(step); };
+    const step = () => { if (audio.current) { setTime(audio.current.currentTime); setPlayhead({ id, time: audio.current.currentTime, playing: true }); } raf = requestAnimationFrame(step); };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [id, playing]);
+  useEffect(() => onSeek(id, (to) => { const el = audio.current; if (el) { el.currentTime = to; setTime(to); if (el.paused) void toggle(); } }));
+  useEffect(() => () => { if (getPlayhead()?.id === id) setPlayhead(null); }, [id]);
+  // השמעה אוטומטית של תוצר חדש. הדפדפן רשאי לחסום אותה, ואז פשוט ממתינים ללחיצה.
+  useEffect(() => { const start = () => { const el = audio.current; if (!el || (active && !active.paused) || !takeAutoplay(id)) return; active = el; el.play().catch(() => undefined); }; start(); return onAutoplay(start); }, [id]);
 
   const toggle = async () => {
     const el = audio.current;
@@ -53,13 +59,13 @@ export default function AudioPlayer({ id, src, blob, duration = 0, title, compac
     active = el; el.playbackRate = speed;
     try { await el.play(); setFailed(false); } catch (error) { if ((error as DOMException).name !== "AbortError") setFailed(true); }
   };
-  const seek = (to: number) => { const el = audio.current; if (!el) return; const next = Math.min(length || 0, Math.max(0, to)); el.currentTime = next; setTime(next); };
+  const seek = (to: number) => { const el = audio.current; if (!el) return; const next = Math.min(length || 0, Math.max(0, to)); el.currentTime = next; setTime(next); if (getPlayhead()?.id === id) setPlayhead({ id, time: next, playing: !el.paused }); };
   const nextSpeed = () => { const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; setSpeed(next); if (audio.current) audio.current.playbackRate = next; };
   const done = length ? Math.min(1, time / length) : 0, bars = peaks ?? shape(id), small = compact ? "!size-8" : "!size-9";
 
   return (
     <div ref={root} role="group" aria-label={`נגן: ${title}`} data-testid="player" className={`flex items-center gap-2 rounded-xl border border-line bg-soft/70 ${compact ? "p-1.5" : "p-2"}`}>
-      <audio ref={audio} src={src} preload="metadata" className="hidden" muted={muted} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setTime(0); if (audio.current) audio.current.currentTime = 0; }}
+      <audio ref={audio} src={src} preload="metadata" className="hidden" muted={muted} onPlay={() => setPlaying(true)} onPause={(e) => { setPlaying(false); setPlayhead({ id, time: e.currentTarget.currentTime, playing: false }); }} onEnded={() => { setPlaying(false); setTime(0); setPlayhead(null); if (audio.current) audio.current.currentTime = 0; }}
         onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setLength(d); }} onTimeUpdate={(e) => { if (e.currentTarget.paused) setTime(e.currentTarget.currentTime); }} />
       <button type="button" onClick={() => void toggle()} className={`flex shrink-0 items-center justify-center rounded-full bg-brand text-onbrand transition-transform hover:scale-105 active:scale-95 ${compact ? "size-10" : "size-11"}`} aria-label={playing ? "השהיה" : "נגינה"} title={playing ? "השהיה" : "נגינה"}>{playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="-scale-x-100" />}</button>
       {!compact && <button type="button" className={`btn-icon ${small} hidden sm:inline-flex`} onClick={() => seek(time - 10)} title="10 שניות אחורה" aria-label="10 שניות אחורה"><RotateCw size={16} /></button>}

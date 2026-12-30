@@ -2,6 +2,7 @@
  * רישום הפודקאסטים לממשק הניהול: פרטי הפקה בלבד, בלי התסריט ובלי ההקלטה.
  * לכל משתמש קובץ משלו, ולכן משתמשים שמפיקים יחד לא דורסים זה את זה. רישום חוזר של אותו פודקאסט אינו מכפיל אותו.
  */
+import { redact } from "./feedback.js";
 import { getJson, listKeys, putJson } from "./storage.js";
 
 export interface PodcastRecord {
@@ -10,7 +11,7 @@ export interface PodcastRecord {
 }
 const PREFIX = "_system/podcasts/", MAX = 2000, BATCH = 100;
 const key = (userId: string) => `${PREFIX}${userId}.json`;
-const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "") || undefined;
+const text = (value: unknown, max: number) => (typeof value === "string" ? redact(value).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "") || undefined;
 const number = (value: unknown, max: number) => { const n = Number(value); return Number.isFinite(n) && n > 0 ? Math.min(max, n) : 0; };
 
 export function cleanPodcasts(input: unknown, now = Date.now()): PodcastRecord[] {

@@ -1,5 +1,6 @@
 import { clipDuration, clipEnd, patternIdOf, projectEnd, usableDuration, PEAK_RATE, type Clip, type ClipEffectRef, type Project, type Source, type StudioTrack } from "./types";
 import { activeRegions, computePeaks, dbToGain, pitchShift, timeStretch } from "./dsp";
+import { LONG_SECONDS, longReader, PIECE, readPiece, releasePieces, type LongReader } from "./longAudio";
 import { applyBufferEffects, buildEffectChain, effectTail, hasBufferEffects, impulse, isLiveEffect } from "./effects";
 
 export const RATE = 44100;
@@ -34,6 +35,7 @@ export const primeSource = (id: string, buffer: AudioBuffer) => decoded.set(id, 
 export function releaseSources(keep: Set<string>) {
   for (const id of decoded.keys()) if (!keep.has(id)) decoded.delete(id);
   for (const key of prepared.keys()) if (!keep.has(key.split("|")[0])) prepared.delete(key);
+  releasePieces(keep);
 }
 
 export function toAudioBuffer(channels: Float32Array[], rate: number): AudioBuffer {
@@ -42,21 +44,41 @@ export function toAudioBuffer(channels: Float32Array[], rate: number): AudioBuff
   return buffer;
 }
 
-interface Prepared { buffer: AudioBuffer; offset: number; rate: number }
+/** מקור ארוך מנוגן מחלקים קצרים שנטענים לפי הצורך. */
+interface Stream { id: string; reader: LongReader; loaded: Map<number, AudioBuffer> }
+interface Prepared { buffer?: AudioBuffer; stream?: Stream; offset: number; rate: number }
+/** פענוח מלא אפשרי רק עד האורך הזה, כשהדפדפן אינו יודע לקרוא את הקובץ בחלקים. */
+export const FULL_DECODE_SECONDS = 45 * 60;
+const streamOf = async (source: Source): Promise<LongReader | null> => {
+  if (source.duration <= LONG_SECONDS || decoded.has(source.id) || !source.blob.size) return null;
+  const reader = await longReader(source.blob);
+  if (!reader && source.duration > FULL_DECODE_SECONDS) throw new Error(`הדפדפן הזה אינו יודע לקרוא בחלקים את "${source.name}", והקובץ ארוך מדי לטעינה מלאה. נסו בגרסה עדכנית של Chrome או Edge, או המירו אותו ל-MP3.`);
+  return reader;
+};
+const PROCESS_SECONDS = 15 * 60;
+/** האודיו של טווח במקור, בלי לפענח את כולו כשהוא ארוך. */
+export async function sourceRange(source: Source, from: number, to: number): Promise<Float32Array[]> {
+  const reader = await streamOf(source);
+  if (reader) return channelsOf(await reader.read(from, Math.min(reader.duration, to)));
+  const buffer = await sourceBuffer(source);
+  return channelsOf(buffer).map((c) => c.subarray(Math.floor(from * RATE), Math.max(Math.floor(from * RATE) + 1, Math.ceil(to * RATE))));
+}
 const prepared = new Map<string, Promise<AudioBuffer>>();
 const needsProcessing = (clip: Clip) => clip.pitch !== 0 || (clip.keepPitch && Math.abs(clip.speed - 1) > 0.001) || hasBufferEffects(clip.effects);
 
 /** מכין את האודיו של הקליפ. עיבוד כבד (גובה, מתיחה, היפוך) נשמר במטמון. */
 export async function prepareClip(clip: Clip, source: Source): Promise<Prepared> {
-  const buffer = await sourceBuffer(source);
-  if (!needsProcessing(clip)) return { buffer, offset: clip.offset, rate: clip.speed };
+  if (!needsProcessing(clip)) {
+    const reader = await streamOf(source);
+    return reader ? { stream: { id: source.id, reader, loaded: new Map() }, offset: clip.offset, rate: clip.speed } : { buffer: await sourceBuffer(source), offset: clip.offset, rate: clip.speed };
+  }
+  if (clip.length > PROCESS_SECONDS) throw new Error(`שינוי גובה, מהירות או היפוך פועלים על קטע של עד ${PROCESS_SECONDS / 60} דקות. פצלו את "${clip.name}" והחילו אותם על החלקים.`);
   const key = [source.id, clip.offset.toFixed(4), clip.length.toFixed(4), clip.speed.toFixed(3), clip.keepPitch, clip.pitch, JSON.stringify(clip.effects)].join("|");
   let promise = prepared.get(key);
   if (!promise) {
     promise = (async () => {
       await new Promise((resolve) => setTimeout(resolve));
-      const from = Math.floor(clip.offset * RATE), to = Math.min(buffer.length, Math.ceil((clip.offset + clip.length) * RATE));
-      let channels: Float32Array[] = channelsOf(buffer).map((c) => c.slice(from, Math.max(from + 1, to)));
+      let channels: Float32Array[] = (await sourceRange(source, clip.offset, clip.offset + clip.length)).map((c) => c.slice());
       if (clip.pitch) channels = pitchShift(channels, RATE, clip.pitch, clip.keepPitch ? clip.speed : 1);
       else if (clip.keepPitch) channels = timeStretch(channels, RATE, 1 / clip.speed);
       return toAudioBuffer(applyBufferEffects(channels, RATE, clip.effects), RATE);
@@ -87,9 +109,9 @@ export function valueAt(points: Point[], time: number): number {
   return points[points.length - 1][1];
 }
 /** מפעיל נקודות (בזמן ציר) על פרמטר, כשזמן הציר from מושמע ברגע when. */
-function automate(param: AudioParam, points: Point[], when: number, from: number) {
+function automate(param: AudioParam, points: Point[], when: number, from: number, until = Infinity) {
   param.setValueAtTime(valueAt(points, from), when);
-  for (const [time, value] of points) if (time > from) param.linearRampToValueAtTime(value, when + time - from);
+  for (const [time, value] of points) if (time > from) { param.linearRampToValueAtTime(value, when + time - from); if (time > until) break; }
 }
 
 function fadePoints(clip: Clip): Point[] {
@@ -103,8 +125,11 @@ function fadePoints(clip: Clip): Point[] {
   return points.map(([t, v]) => [clip.start + t, v]);
 }
 
+/** רגישות 0 עד 1: ככל שהיא גבוהה, גם דיבור חלש יותר מנמיך את המוזיקה. 0.5 הוא ברירת המחדל. */
+const sensitive = (value: number) => (Math.abs(value - 0.5) < 0.01 ? {} : { scale: 4 ** (1 - 2 * value) });
+
 /** הקטעים שבהם נשמע דיבור על ציר הזמן, לפי הפסגות של קליפי הקול. */
-export function speechRegions(project: Project, sources: Map<string, Source>): Array<[number, number]> {
+export function speechRegions(project: Project, sources: Map<string, Source>, sensitivity = 0.5): Array<[number, number]> {
   const solo = project.tracks.some((t) => t.solo);
   const voices = new Set(project.tracks.filter((t) => t.role === "voice" && !t.mute && (!solo || t.solo)).map((t) => t.id));
   const regions: Array<[number, number]> = [];
@@ -112,7 +137,7 @@ export function speechRegions(project: Project, sources: Map<string, Source>): A
     const source = sources.get(clip.sourceId);
     if (!voices.has(clip.trackId) || clip.muted || !source) continue;
     const slice = source.peaks.subarray(Math.floor(clip.offset * PEAK_RATE), Math.ceil((clip.offset + clip.length) * PEAK_RATE));
-    for (const [a, b] of activeRegions(slice, PEAK_RATE, { minGap: 0.7 * clip.speed, pad: 0.05, minLength: 0.08 })) {
+    for (const [a, b] of activeRegions(slice, PEAK_RATE, { minGap: 0.7 * clip.speed, pad: 0.05, minLength: 0.08, ...sensitive(sensitivity) })) {
       regions.push([clip.start + a / clip.speed, Math.min(clipEnd(clip), clip.start + b / clip.speed)]);
     }
   }
@@ -124,11 +149,11 @@ export function speechRegions(project: Project, sources: Map<string, Source>): A
   }, []);
 }
 
-export function duckPoints(regions: Array<[number, number]>, amountDb: number): Point[] {
+export function duckPoints(regions: Array<[number, number]>, amountDb: number, { attack = 0.28, release = 0.65, hold = 0.1 }: { attack?: number; release?: number; hold?: number } = {}): Point[] {
   const low = dbToGain(-Math.abs(amountDb)), points: Point[] = [[0, 1]];
   for (const [start, end] of regions) {
-    const down = Math.max(points[points.length - 1][0], start - 0.28);
-    points.push([down, valueAt(points, down)], [Math.max(down + 0.01, start), low], [end + 0.1, low], [end + 0.75, 1]);
+    const down = Math.max(points[points.length - 1][0], start - attack);
+    points.push([down, valueAt(points, down)], [Math.max(down + 0.01, start), low], [end + hold, low], [end + hold + release, 1]);
   }
   return points;
 }
@@ -218,53 +243,84 @@ export class Mixer {
   }
 
   /** מתזמן את כל הקליפים, כשזמן הציר from מושמע ברגע when. */
-  async schedule(project: Project, sources: Map<string, Source>, when: () => number, from: () => number, isCurrent: () => boolean = () => true) {
+  async schedule(project: Project, sources: Map<string, Source>, when: () => number, from: () => number, isCurrent: () => boolean = () => true, until = Infinity) {
     const items: Array<{ clip: Clip; ready: Prepared }> = [];
     for (const clip of project.clips) {
       const source = sources.get(clip.sourceId);
-      if (!source || clip.muted || clipEnd(clip) <= from()) continue;
-      items.push({ clip: ringOut(clip, source), ready: await prepareClip(ringOut(clip, source), source) });
+      if (!source || clip.muted || clipEnd(clip) <= from() || clip.start >= until) continue;
+      const item = { clip: ringOut(clip, source), ready: await prepareClip(ringOut(clip, source), source) };
+      if (item.ready.stream) await this.loadStream(item.clip, item.ready, from(), until);
+      items.push(item);
     }
     if (!isCurrent()) return;
     const at = when(), start = from();
     this.stopClips(at);
-    const regions = project.tracks.some((t) => t.duck > 0) ? speechRegions(project, sources) : [];
+    const heard = new Map<number, Array<[number, number]>>(), regionsFor = (t: StudioTrack) => { const s = t.duckSensitivity ?? 0.5; if (!heard.has(s)) heard.set(s, speechRegions(project, sources, s)); return heard.get(s)!; };
     for (const track of project.tracks) {
       const strip = this.strips.get(track.id), param = strip?.duck.gain;
       if (!strip || !param) continue;
       strip.auto.gain.cancelScheduledValues(0);
-      if (track.automation.length) automate(strip.auto.gain, track.automation.map((p): Point => [p.time, p.value]), at, start); else strip.auto.gain.setValueAtTime(1, at);
+      if (track.automation.length) automate(strip.auto.gain, track.automation.map((p): Point => [p.time, p.value]), at, start, until); else strip.auto.gain.setValueAtTime(1, at);
       param.cancelScheduledValues(0);
-      if (track.duck > 0 && regions.length) automate(param, duckPoints(regions, track.duck), at, start); else param.setValueAtTime(1, at);
+      const regions = track.duck > 0 ? regionsFor(track) : [];
+      if (regions.length) automate(param, duckPoints(regions, track.duck, { attack: track.duckAttack, release: track.duckRelease, hold: track.duckHold }), at, start, until); else param.setValueAtTime(1, at);
     }
-    for (const { clip, ready } of items) this.playClip(clip, ready, at, start);
+    for (const { clip, ready } of items) this.playClip(clip, ready, at, start, until);
   }
 
-  private playClip(clip: Clip, ready: Prepared, when: number, from: number) {
+  /** טוען מראש את מה שנדרש כדי להתחיל: את כל החלון בעיבוד לקובץ, או את החלק הראשון בהשמעה חיה. */
+  private async loadStream(clip: Clip, ready: Prepared, from: number, until: number) {
+    const { id, reader, loaded } = ready.stream!, first = ready.offset + Math.max(0, from - clip.start) * ready.rate;
+    const last = Number.isFinite(until) || this.ctx instanceof OfflineAudioContext ? Math.min(clip.offset + clip.length, ready.offset + (Math.min(until, clipEnd(clip)) - clip.start) * ready.rate) : first + 0.5;
+    for (let k = Math.floor(first / PIECE); k * PIECE < last && k * PIECE < reader.duration; k++) loaded.set(k, await readPiece(id, reader, k));
+  }
+
+  private playClip(clip: Clip, ready: Prepared, when: number, from: number, until: number) {
     const strip = this.strips.get(clip.trackId);
     const skip = Math.max(0, from - clip.start), remaining = clipDuration(clip) - skip;
     if (!strip || remaining <= 0.001) return;
-    const { ctx } = this, startAt = when + Math.max(0, clip.start - from), stopAt = startAt + remaining;
-    const source = ctx.createBufferSource(), gain = ctx.createGain(), fade = ctx.createGain(), oscillators: OscillatorNode[] = [];
-    source.buffer = ready.buffer; source.playbackRate.value = ready.rate; gain.gain.value = clip.gain;
+    const { ctx } = this, startAt = Math.round((when + Math.max(0, clip.start - from)) * RATE) / RATE, stopAt = startAt + remaining;
+    const nodes = new Set<AudioBufferSourceNode>(), gain = ctx.createGain(), fade = ctx.createGain(), oscillators: OscillatorNode[] = [];
+    let stopped = false;
+    gain.gain.value = clip.gain;
+    const add = (buffer: AudioBuffer, at: number, offset: number, end: number) => {
+      const node = ctx.createBufferSource(), late = Math.max(0, ctx.currentTime - at);
+      if (at + late >= end) return;
+      node.buffer = buffer; node.playbackRate.value = ready.rate; node.connect(gain);
+      node.start(at + late, offset + late * ready.rate); node.stop(end + 0.005);
+      nodes.add(node); node.onended = () => { nodes.delete(node); node.disconnect(); if (end >= stopAt - 0.01) ended(); };
+    };
     automate(fade.gain, fadePoints(clip), startAt, Math.max(from, clip.start));
-    source.connect(gain); gain.connect(fade);
+    gain.connect(fade);
     const chain = buildEffectChain(ctx, clip.effects, oscillators);
     if (chain) { fade.connect(chain.input); chain.output.connect(strip.input); } else fade.connect(strip.input);
-    source.start(startAt, ready.offset + skip * ready.rate);
-    source.stop(stopAt + 0.005);
     const tail = effectTail(clip.effects);
     for (const osc of oscillators) { osc.start(startAt); osc.stop(stopAt + tail + 0.1); }
     const handle = {
       stop: (at?: number) => {
         this.live.delete(handle);
-        for (const node of [source, ...oscillators]) { try { node.stop(at); } catch { /* כבר נעצר */ } }
+        stopped = true;
+        for (const node of [...nodes, ...oscillators]) { try { node.stop(at); } catch { /* כבר נעצר */ } }
         const detach = () => { fade.disconnect(); chain?.output.disconnect(); };
         if (at === undefined) detach(); else setTimeout(detach, Math.max(0, at - ctx.currentTime) * 1000 + 60);
       },
     };
     this.live.add(handle);
-    source.onended = () => { if (!(ctx instanceof OfflineAudioContext)) setTimeout(() => handle.stop(), tail * 1000 + 100); };
+    const ended = () => { if (!(ctx instanceof OfflineAudioContext)) setTimeout(() => handle.stop(), tail * 1000 + 100); };
+    if (ready.buffer) return add(ready.buffer, startAt, ready.offset + skip * ready.rate, stopAt);
+    const { id, reader, loaded } = ready.stream!, base = Math.round((ready.offset + skip * ready.rate) * RATE) / RATE, end = base + remaining * ready.rate, offline = ctx instanceof OfflineAudioContext;
+    // החלק מתחיל בדיוק היכן שהקודם נגמר. בלי חפיפה, כי הוא ממשיך את אותן דגימות.
+    const place = (k: number, buffer: AudioBuffer) => { const a = Math.max(base, k * PIECE), b = Math.min(end, (k + 1) * PIECE, k * PIECE + buffer.duration), at = startAt + (a - base) / ready.rate; add(buffer, at, a - k * PIECE, Math.min(stopAt, startAt + (b - base) / ready.rate) - (b < end - 0.01 ? 0.005 : 0)); };
+    if (offline) { for (const [k, buffer] of loaded) if (k * PIECE < end) place(k, buffer); return; }
+    void (async () => {
+      for (let k = Math.floor(base / PIECE); k * PIECE < end && k * PIECE < reader.duration; k++) {
+        while (!stopped && startAt + (k * PIECE - base) / ready.rate > ctx.currentTime + 25) await new Promise((r) => setTimeout(r, 1000));
+        if (stopped) return;
+        const buffer = loaded.get(k) ?? await readPiece(id, reader, k); loaded.delete(k);
+        if (stopped) return;
+        place(k, buffer);
+      }
+    })().catch((error) => console.error("[VoiceMaster][studio] stream", error));
   }
 
   stopClips(at?: number) { [...this.live].forEach((h) => h.stop(at)); }
@@ -282,19 +338,32 @@ export function projectTail(project: Project): number {
 
 export interface RenderOptions { range?: { start: number; end: number } | null; /** בלי עיבודי ערוץ ומאסטר, לאיחוד קליפים */ dry?: boolean; tail?: boolean }
 
-export async function renderProject(project: Project, sources: Map<string, Source>, options: RenderOptions = {}): Promise<AudioBuffer> {
-  const end = projectEnd(project), start = options.range?.start ?? 0;
-  const tail = options.tail === false || options.range ? 0 : Math.max(projectTail(project), 0);
-  const seconds = Math.min(options.range?.end ?? end, end) - start + tail;
+const flatten = (project: Project, options: RenderOptions): Project => (options.dry
+  ? { ...project, master: { volume: 1, limiter: false, effects: [] }, tracks: project.tracks.map((t) => ({ ...t, volume: 1, pan: 0, mute: false, solo: false, low: 0, mid: 0, high: 0, compress: 0, reverb: 0, duck: 0, lowCut: 0, effects: [], automation: [] })) }
+  : project);
+/** מאיפה ועד כמה מעבדים, כולל הזנב. */
+export function renderSpan(project: Project, options: RenderOptions): { start: number; seconds: number } {
+  const end = projectEnd(project), start = options.range?.start ?? 0, tail = options.tail === false || options.range ? 0 : Math.max(projectTail(project), 0), seconds = Math.min(options.range?.end ?? end, end) - start + tail;
   if (!(seconds > 0)) throw new Error("אין אודיו לייצוא. הוסיפו קליפים לציר הזמן.");
-  if (seconds > 60 * 60) throw new Error("הפרויקט ארוך משעה. ייצאו אותו בחלקים באמצעות סימון טווח.");
+  return { start, seconds };
+}
+/** חלון אחד מתוך פרויקט ארוך. העיבוד מתחיל כמה שניות קודם, כדי שהדהוד ומגביל יהיו כבר במצבם הנכון. */
+export async function renderWindow(project: Project, sources: Map<string, Source>, options: RenderOptions, from: number, seconds: number): Promise<AudioBuffer> {
+  const lead = Math.min(6, from), ctx = new OfflineAudioContext(2, Math.ceil((lead + seconds) * RATE), RATE), mixer = new Mixer(ctx, false), flat = flatten(project, options);
+  mixer.update(flat, false);
+  await mixer.schedule(flat, sources, () => 0, () => from - lead, () => true, from + seconds);
+  const result = await ctx.startRendering(), skip = Math.round(lead * RATE);
+  return skip ? toAudioBuffer(channelsOf(result).map((c) => c.subarray(skip)), RATE) : result;
+}
+
+export async function renderProject(project: Project, sources: Map<string, Source>, options: RenderOptions = {}): Promise<AudioBuffer> {
+  const { start, seconds } = renderSpan(project, options);
+  if (seconds > FULL_DECODE_SECONDS) throw new Error("הקטע ארוך מדי לעיבוד בבת אחת.");
   let ctx: OfflineAudioContext;
   try { ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE); }
   catch { throw new Error("אין מספיק זיכרון לייצוא באורך הזה. ייצאו טווח קצר יותר."); }
   const mixer = new Mixer(ctx, false);
-  const flat: Project = options.dry
-    ? { ...project, master: { volume: 1, limiter: false, effects: [] }, tracks: project.tracks.map((t) => ({ ...t, volume: 1, pan: 0, mute: false, solo: false, low: 0, mid: 0, high: 0, compress: 0, reverb: 0, duck: 0, lowCut: 0, effects: [], automation: [] })) }
-    : project;
+  const flat = flatten(project, options);
   mixer.update(flat, false);
   await mixer.schedule(flat, sources, () => 0, () => start);
   const result = await ctx.startRendering();

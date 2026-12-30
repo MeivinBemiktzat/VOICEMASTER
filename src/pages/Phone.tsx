@@ -5,7 +5,7 @@ import { useAppStore } from "../lib/AppStore";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
 import { useAiAction } from "../lib/useAiAction";
-import { decodeBlob } from "../lib/studio/engine";
+import { audioDuration } from "../lib/studio/longAudio";
 import { checkCode, checkPhone, downloadFromPhone, EXTENSION_TYPES, join, loginPhone, logoutPhone, phone, PhoneError, sendCode, uploadToPhone, usePhone, type MfaMethod, type PhoneCalls, type PhoneFolder } from "../lib/phone";
 import AudioPlayer from "../components/AudioPlayer";
 import { Empty, Menu, PageHeader, Working, formatTime } from "../components/ui";
@@ -82,7 +82,7 @@ function Explorer({ track }: { track: string | null }) {
   useEffect(() => () => { if (playing) URL.revokeObjectURL(playing.url); }, [playing]);
   const act = async (key: string, action: () => Promise<unknown>, message = "", reload = true) => { setBusy(key); try { await action(); if (message) toast(message, "success"); if (reload) await load(path); } catch (e) { toast(say(e)); } finally { setBusy(""); } };
   const play = (name: string) => void act(name, async () => { const blob = await downloadFromPhone(join(path, name)); setPlaying({ path: join(path, name), url: URL.createObjectURL(blob), blob }); }, "", false);
-  const keep = (name: string) => void act(name, async () => { const blob = await downloadFromPhone(join(path, name)), { duration } = await decodeBlob(blob); await store.addTrack({ blob, duration, title: `${session?.number ?? "טלפון"} ${join(path, name)}`, voice: "מערכת טלפונית", style: "", kind: "audio", quiet: true }); }, "הקובץ נשמר בספרייה", false);
+  const keep = (name: string) => void act(name, async () => { const blob = await downloadFromPhone(join(path, name)), duration = await audioDuration(blob); await store.addTrack({ blob, duration, title: `${session?.number ?? "טלפון"} ${join(path, name)}`, voice: "מערכת טלפונית", style: "", kind: "audio", quiet: true }); }, "הקובץ נשמר בספרייה", false);
   const place = (name: string, isFolder: boolean, action: "move" | "copy") => {
     const from = join(path, name), target = window.prompt(action === "move" ? `לאן להעביר את ${from}? אפשר גם לשנות כאן את השם.` : `לאן להעתיק את ${from}?`, from)?.trim();
     if (target && target !== from) void act(name, () => phone(action, { what: from, target, folder: isFolder }), action === "move" ? "ההעברה הושלמה" : "ההעתקה הושלמה");

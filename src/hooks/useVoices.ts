@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../lib/AppStore";
 import { getVoicesForTtsModel, localizeVoiceOptions } from "../lib/catalogs";
 import { fetchGeminiVoiceLibrary, getSelectedTtsModel, isModernTts } from "../lib/gemini";
 import type { VoiceOption } from "../lib/types";
+import { designedOptions, useDesignedVoices } from "../lib/designedVoices";
 import { listElevenVoices } from "../lib/elevenlabs";
 import type { SpeechProvider } from "../lib/speech";
 import { errorMessage } from "../lib/useAiAction";
@@ -40,5 +41,6 @@ export function useVoices(wanted?: SpeechProvider): { voices: VoiceOption[]; loa
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [apiOpts, model, provider]);
-  return provider === "elevenlabs" ? { voices: eleven, loading: elevenLoading, error } : { voices, loading, error: "" };
+  const designed = useDesignedVoices(), own = useMemo(() => designedOptions(apiOpts), [designed, apiOpts]), all = useMemo(() => (isModernTts(model) && own.length ? [...own, ...voices] : voices), [model, own, voices]);
+  return provider === "elevenlabs" ? { voices: eleven, loading: elevenLoading, error } : { voices: all, loading, error: "" };
 }

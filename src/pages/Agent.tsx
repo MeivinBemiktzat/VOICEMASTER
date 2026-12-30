@@ -4,12 +4,12 @@ import { ArrowDown, ArrowUp, AudioLines, Brain, Copy, Download, EllipsisVertical
 import { useAppStore } from "../lib/AppStore";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
-import { duplicateChat, exportChat, newChat, openChat, pinChat, removeChats, renameChat, resend, searchChats, sendToAgent, stopAgent, useAgent } from "../lib/agent/agent";
+import { duplicateChat, exportChat, newChat, openChat, pinChat, removeChats, renameChat, resend, searchChats, sendToAgent, stopAgent, useAgent, type AgentMessage } from "../lib/agent/agent";
 import type { Chat } from "../lib/agent/chatDb";
 import { customTools, deleteCustomTool } from "../lib/agent/customTools";
 import { getSelectedTextModel } from "../lib/gemini";
 import { ENGINES, engineReady, getEngine, setEngine, toSpeechPcm, transcribe, type TranscribeEngine } from "../lib/transcribe";
-import { decodeBlob } from "../lib/studio/engine";
+import { audioDuration } from "../lib/studio/longAudio";
 import { errorMessage } from "../lib/useAiAction";
 import { downloadBlob } from "../lib/studio/exporter";
 import { openStudio } from "../lib/studio/store";
@@ -18,6 +18,9 @@ import { readText, writeText } from "../lib/storage";
 import { Menu, formatTime } from "../components/ui";
 import { ChatAudio, ChatSteps, useReader } from "../components/ChatParts";
 import Mascot, { type MascotMood } from "../components/Mascot";
+import Markdown, { plainMarkdown } from "../components/Markdown";
+import Directed from "../components/Directed";
+import { useFeedback } from "../components/Feedback";
 import AgentMemory from "../components/AgentMemory";
 import { AgentQuestion } from "../components/AgentStatus";
 
@@ -94,6 +97,27 @@ function ChatList({ onPick }: { onPick: () => void }) {
   );
 }
 
+/** תשובה אחת של הסוכן: מה ביצע, הטקסט, ההקלטות, והפעולות על התשובה. */
+function AgentReply({ m, live, last, question, reader, busy, onCopy, onAgain }: { m: Extract<AgentMessage, { role: "agent" }>; live: boolean; last: boolean; question: string; reader: ReturnType<typeof useReader>; busy: boolean; onCopy: (text: string) => Promise<void>; onAgain?: () => void }) {
+  const feedback = useFeedback({ id: m.id, question, answer: m.text || m.error, tools: [...new Set(m.steps.map((s) => s.name))].slice(0, 20), model: m.model });
+  return (
+    <div className="space-y-3">
+      <ChatSteps steps={m.steps} live={live} />
+      {m.text && <Markdown text={m.text} />}
+      {[...new Set(m.steps.flatMap((s) => s.audio ?? []))].map((id) => <ChatAudio key={id} id={id} />)}
+      {m.error && <p className="flex items-start gap-2 text-sm leading-6 text-danger"><TriangleAlert size={16} className="mt-1 shrink-0" />{m.error}</p>}
+      {live && !m.steps.some((s) => s.status === "running") && <p className="flex items-center gap-1.5 text-sm text-mute" role="status"><span className="sr-only">חושב</span>{[0, 1, 2].map((n) => <span key={n} className="size-2 animate-pulse rounded-full bg-brand" style={{ animationDelay: `${n * 0.2}s` }} />)}</p>}
+      {!live && <div className="flex items-center gap-0.5 text-xs text-mute">
+        {m.text && <button className="btn-icon !size-7" onClick={() => void onCopy(plainMarkdown(m.text))} title="העתקה" aria-label="העתקת התשובה"><Copy size={13} /></button>}
+        {m.text && reader.ready && <button className="btn-icon !size-7" aria-pressed={reader.reading === m.id} onClick={() => reader.read(m.id, plainMarkdown(m.text))} title={reader.reading === m.id ? "עצירת ההקראה" : "הקראה"} aria-label={reader.reading === m.id ? "עצירת ההקראה" : "הקראת התשובה"}>{reader.reading === m.id ? <VolumeX size={13} /> : <Volume2 size={13} />}</button>}
+        {(m.text || m.error) && feedback.buttons}
+        {last && onAgain && <button className="btn-icon !size-7" disabled={busy} onClick={onAgain} title="תשובה מחדש" aria-label="תשובה מחדש"><RefreshCw size={13} /></button>}
+      </div>}
+      {!live && feedback.form}
+    </div>
+  );
+}
+
 export default function AgentPage() {
   const store = useAppStore(), { user, canCreate } = useAuth(), showToast = useToast();
   const { activeId, runningId, question, memory, temporary, chats } = useAgent();
@@ -126,10 +150,10 @@ export default function AgentPage() {
   const attach = async (picked?: File | null) => {
     if (!picked) return;
     if (!/^(audio|video)\//.test(picked.type) && !/\.(mp3|wav|m4a|ogg|opus|flac|aac|mp4|webm)$/i.test(picked.name)) return showToast("אפשר לצרף קובצי שמע או וידאו בלבד");
-    if (picked.size > 200_000_000) return showToast("הקובץ גדול מ-200 מ״ב");
+    if (picked.size > 1_000_000_000) return showToast("הקובץ גדול מ-1GB");
     setFiling(true);
     try {
-      const { duration } = await decodeBlob(picked).catch(() => { throw new Error("הדפדפן לא הצליח לפתוח את הקובץ. נסו MP3, WAV, M4A או MP4."); });
+      const duration = await audioDuration(picked).catch(() => { throw new Error("הדפדפן לא הצליח לפתוח את הקובץ. נסו MP3, WAV, M4A או MP4."); });
       const saved = await store.addTrack({ blob: picked, duration, title: picked.name.replace(/\.[^.]+$/, ""), voice: "קובץ שהועלה", style: "", kind: "audio", quiet: true });
       if (alive.current) { setFile({ id: saved.id, title: saved.title }); area.current?.focus(); }
     } catch (error) { showToast(errorMessage(error)); } finally { if (alive.current) setFiling(false); }
@@ -237,18 +261,11 @@ export default function AgentPage() {
                 <p className="px-1 text-xs leading-5 text-mute">השיחה תמשיך מכאן, וההודעות שאחרי ההודעה הזו יימחקו.</p>
                 <div className="mt-2 flex justify-end gap-2"><button className="btn btn-quiet !min-h-9" onClick={() => setEditing(null)}>ביטול</button><button className="btn btn-primary !min-h-9" disabled={!editing.text.trim()} onClick={() => void again(m.id, editing.text)}>שליחה מחדש</button></div>
               </div>
-            ) : <><div className="whitespace-pre-wrap break-words rounded-3xl rounded-ee-md bg-brand/20 px-4 py-2.5 text-[15px] leading-7 text-ink">{m.text}</div>{m.attachment && <div className="mt-2 w-[min(24rem,78vw)]"><ChatAudio id={m.attachment.trackId} /></div>}</>}
+            ) : <><div className="whitespace-pre-wrap break-words rounded-3xl rounded-ee-md bg-brand/20 px-4 py-2.5 text-[15px] leading-7 text-ink"><Directed text={m.text} /></div>{m.attachment && <div className="mt-2 w-[min(24rem,78vw)]"><ChatAudio id={m.attachment.trackId} /></div>}</>}
             {editing?.id !== m.id && <div className="mt-1 flex items-center gap-0.5 text-xs text-mute lg:opacity-0 lg:focus-within:opacity-100 lg:group-hover:opacity-100"><span className="px-1 tabular-nums">{time(m.at)}</span><button className="btn-icon !size-7" onClick={() => void copy(m.text)} title="העתקה" aria-label="העתקת ההודעה"><Copy size={13} /></button><button className="btn-icon !size-7" disabled={!!runningId} onClick={() => setEditing({ id: m.id, text: m.text })} title="עריכה ושליחה מחדש" aria-label="עריכת ההודעה"><Pencil size={13} /></button></div>}
           </div>
         ) : (
-          <div key={m.id} className="space-y-3">
-            <ChatSteps steps={m.steps} live={running && i === messages.length - 1} />
-            {m.text && <p className="whitespace-pre-wrap break-words text-[15px] leading-7 text-ink">{m.text}</p>}
-            {[...new Set(m.steps.flatMap((s) => s.audio ?? []))].map((id) => <ChatAudio key={id} id={id} />)}
-            {m.error && <p className="flex items-start gap-2 text-sm leading-6 text-danger"><TriangleAlert size={16} className="mt-1 shrink-0" />{m.error}</p>}
-            {running && i === messages.length - 1 && !m.steps.some((s) => s.status === "running") && <p className="flex items-center gap-1.5 text-sm text-mute" role="status"><span className="sr-only">חושב</span>{[0, 1, 2].map((n) => <span key={n} className="size-2 animate-pulse rounded-full bg-brand" style={{ animationDelay: `${n * 0.2}s` }} />)}</p>}
-            {!(running && i === messages.length - 1) && <div className="flex items-center gap-0.5 text-xs text-mute">{m.text && <button className="btn-icon !size-7" onClick={() => void copy(m.text)} title="העתקה" aria-label="העתקת התשובה"><Copy size={13} /></button>}{m.text && reader.ready && <button className="btn-icon !size-7" aria-pressed={reader.reading === m.id} onClick={() => reader.read(m.id, m.text)} title={reader.reading === m.id ? "עצירת ההקראה" : "הקראה"} aria-label={reader.reading === m.id ? "עצירת ההקראה" : "הקראת התשובה"}>{reader.reading === m.id ? <VolumeX size={13} /> : <Volume2 size={13} />}</button>}{i === messages.length - 1 && messages[i - 1]?.role === "user" && <button className="btn-icon !size-7" disabled={!!runningId} onClick={() => { if (!m.steps.length || window.confirm("הסוכן יבצע את הבקשה מחדש. מה שכבר נוצר לא יימחק. להמשיך?")) void again(messages[i - 1].id); }} title="תשובה מחדש" aria-label="תשובה מחדש"><RefreshCw size={13} /></button>}</div>}
-          </div>
+          <AgentReply key={m.id} m={m} live={running && i === messages.length - 1} last={i === messages.length - 1} question={messages[i - 1]?.role === "user" ? messages[i - 1].text : ""} reader={reader} busy={!!runningId} onCopy={copy} onAgain={messages[i - 1]?.role === "user" ? () => { if (!m.steps.length || window.confirm("הסוכן יבצע את הבקשה מחדש. מה שכבר נוצר לא יימחק. להמשיך?")) void again(messages[i - 1].id); } : undefined} />
         ))}
         {question && running && <AgentQuestion question={question} />}
         </div>

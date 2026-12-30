@@ -7,10 +7,10 @@ import { editableMood } from "../studio/browser";
 import { allEffects, effectDef, effectLabel, isLiveEffect } from "../studio/effects";
 import { createZip } from "../zip";
 import { exportProjectFile } from "../studio/projectFile";
-import { downloadBlob, encodeBuffer, EXPORT_FORMATS } from "../studio/exporter";
+import { downloadBlob, EXPORT_FORMATS } from "../studio/exporter";
 import { insertTime } from "../studio/edits";
 import { MOODS } from "../music";
-import { patternSteps, type Channel, type Pattern, type StudioTrack, type SynthParams } from "../studio/types";
+import { MAX_PROJECT_SECONDS, patternSteps, type Channel, type Pattern, type StudioTrack, type SynthParams } from "../studio/types";
 
 const str = (description: string, options?: string[]): Schema => ({ type: "string", description, ...(options ? { enum: options } : {}) }), num = (description: string): Schema => ({ type: "number", description }), bool = (description: string): Schema => ({ type: "boolean", description });
 const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required }), list = (items: Schema, description: string): Schema => ({ type: "array", items, description });
@@ -59,7 +59,7 @@ export const studioTools: AgentTool[] = [
         pattern = studio.addPattern({ ...base, name: String(args.name || base.name).slice(0, 60), bars: size, swing: args.swing === undefined ? 0 : within(args.swing, 0, 1), channels: [...channels, ...mine] });
       }
       studio.setView({ dock: "rack" });
-      const clips = args.place === false ? [] : studio.placePattern(pattern.id, { start: args.start === undefined ? undefined : within(args.start, 0, 3600), repeat: args.repeat === undefined ? 1 : within(args.repeat, 1, 100) });
+      const clips = args.place === false ? [] : studio.placePattern(pattern.id, { start: args.start === undefined ? undefined : within(args.start, 0, MAX_PROJECT_SECONDS), repeat: args.repeat === undefined ? 1 : within(args.repeat, 1, 100) });
       return { pattern: describe(studio.patternById(pattern.id)!), clip_ids: clips.map((c) => short(c.id)) };
     },
   },
@@ -76,7 +76,7 @@ export const studioTools: AgentTool[] = [
         channels: [...x.channels.filter((c) => !removed.has(c.id)).map((c) => { const e = edits.get(c.id); return e ? apply(e.preset ? { ...c, preset: known(e.preset), root: presetDef(e.preset).root } : c, e, steps) : c; }), ...added],
       })));
       studio.setStudio({ activePattern: pattern.id });
-      if (args.place_at !== undefined || args.repeat !== undefined) studio.placePattern(pattern.id, { start: args.place_at === undefined ? undefined : within(args.place_at, 0, 3600), repeat: args.repeat });
+      if (args.place_at !== undefined || args.repeat !== undefined) studio.placePattern(pattern.id, { start: args.place_at === undefined ? undefined : within(args.place_at, 0, MAX_PROJECT_SECONDS), repeat: args.repeat });
       const now = studio.patternById(pattern.id)!;
       return { ...describe(now), detail: now.channels.map((c) => ({ id: short(c.id), notes: c.notes.slice(0, 120), sound: c.params })) };
     },
@@ -95,7 +95,7 @@ export const studioTools: AgentTool[] = [
   },
   {
     name: "set_automation", label: "אוטומציית עוצמה", description: "קובע עקומת עוצמה לאורך הזמן לערוץ, למשל עלייה בפתיחה וירידה כשמתחיל הדיבור. רשימה ריקה מבטלת.", parameters: obj({ track: str("ערוץ"), points: list(obj({ time: num("שניות"), volume_percent: num("0 עד 150") }, ["time", "volume_percent"]), "הנקודות") }, ["track", "points"]),
-    run: ({ track, points }) => { const t = findTrack(track), automation = (points ?? []).slice(0, 500).map((p: any) => ({ time: within(p.time, 0, 3600), value: within(p.volume_percent, 0, 150) / 100 })).sort((a: any, b: any) => a.time - b.time); studio.updateTrack(t.id, { automation }, "אוטומציית עוצמה"); studio.setView({ automation: automation.length > 0 }); return { track: t.name, points: automation.length }; },
+    run: ({ track, points }) => { const t = findTrack(track), automation = (points ?? []).slice(0, 500).map((p: any) => ({ time: within(p.time, 0, MAX_PROJECT_SECONDS), value: within(p.volume_percent, 0, 150) / 100 })).sort((a: any, b: any) => a.time - b.time); studio.updateTrack(t.id, { automation }, "אוטומציית עוצמה"); studio.setView({ automation: automation.length > 0 }); return { track: t.name, points: automation.length }; },
   },
   {
     name: "studio_view", label: "מסדר את האולפן", description: "פותח וסוגר חלונות באולפן, קובע כלי, הצמדה, סרגל, זום, מטרונום, ספירה לפני הקלטה ולולאה.",
@@ -112,15 +112,15 @@ export const studioTools: AgentTool[] = [
       if (a.snap) studio.setStudio({ snap: a.snap !== "off" });
       if (["select", "razor", "draw", "erase", "mute", "slip"].includes(a.tool)) studio.setStudio({ tool: a.tool });
       if (a.zoom !== undefined) studio.setStudio({ zoom: within(a.zoom, 1, 600) });
-      if (a.loop_end !== undefined) { const start = within(a.loop_start ?? 0, 0, 3600), end = within(a.loop_end, 0, 3600); if (end && end <= start) throw new Error("סוף הלולאה חייב להיות אחרי ההתחלה."); studio.commit("לולאה", (p) => ({ ...p, loop: end ? { start, end } : null })); }
+      if (a.loop_end !== undefined) { const start = within(a.loop_start ?? 0, 0, MAX_PROJECT_SECONDS), end = within(a.loop_end, 0, MAX_PROJECT_SECONDS); if (end && end <= start) throw new Error("סוף הלולאה חייב להיות אחרי ההתחלה."); studio.commit("לולאה", (p) => ({ ...p, loop: end ? { start, end } : null })); }
       return { ok: true };
     },
   },
   {
     name: "manage_markers", label: "מנהל סמנים", description: "מוסיף, מוחק או קופץ לסמן בציר, או מוסיף זמן ריק.", parameters: obj({ action: str("פעולה", ["add", "delete", "go", "insert_time"]), time: num("שניות"), name: str("שם הסמן"), seconds: num("כמה זמן ריק להוסיף") }, ["action"]),
     run: ({ action, time, name, seconds }) => {
-      if (action === "add") studio.addMarker(within(time ?? player.playhead(), 0, 3600), name);
-      else if (action === "insert_time") studio.commit("הוספת זמן", (p) => insertTime(p, within(time ?? 0, 0, 3600), within(seconds, 0.1, 600)));
+      if (action === "add") studio.addMarker(within(time ?? player.playhead(), 0, MAX_PROJECT_SECONDS), name);
+      else if (action === "insert_time") studio.commit("הוספת זמן", (p) => insertTime(p, within(time ?? 0, 0, MAX_PROJECT_SECONDS), within(seconds, 0.1, 600)));
       else { const marker = studio.getStudio().project.markers.find((m) => m.name === name || (time !== undefined && Math.abs(m.time - time) < 0.5)); if (!marker) throw new Error("הסמן לא נמצא."); if (action === "delete") studio.removeMarker(marker.id); else player.seek(marker.time); }
       return { markers: studio.getStudio().project.markers.map((m) => ({ name: m.name, time: m.time })) };
     },
@@ -130,8 +130,8 @@ export const studioTools: AgentTool[] = [
     run: async ({ what, format }, { progress }) => {
       const { project } = studio.getStudio();
       if (what === "backup") { downloadBlob(await studio.busy("אורז את הפרויקט", exportProjectFile), `${project.name}.vmproject`); return { file: `${project.name}.vmproject` }; }
-      const kind = EXPORT_FORMATS.find((f) => f.value === format) ?? EXPORT_FORMATS[0], stems = await studio.renderStems((name) => progress(name)), files = [];
-      for (const [i, s] of stems.entries()) files.push({ name: `${String(i + 1).padStart(2, "0")} ${s.name.replace(/[\\/:*?"<>|]+/g, " ")}.${kind.extension}`, data: await encodeBuffer(s.buffer, kind.value) });
+      const kind = EXPORT_FORMATS.find((f) => f.value === format) ?? EXPORT_FORMATS[0], stems = await studio.renderStems(kind.value, (name) => progress(name)), files = [];
+      for (const [i, s] of stems.entries()) files.push({ name: `${String(i + 1).padStart(2, "0")} ${s.name.replace(/[\\/:*?"<>|]+/g, " ")}.${kind.extension}`, data: s.blob });
       downloadBlob(await createZip(files), `${project.name} - ערוצים.zip`);
       return { files: files.map((f) => f.name) };
     },

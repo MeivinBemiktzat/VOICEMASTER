@@ -3,6 +3,7 @@ import type { ApiCallOptions, StyleOption, Track, TrackKind } from "./types";
 import { readStoredArray, readText, writeStored, writeText, STORAGE_KEYS } from "./storage";
 import { useApiKeys } from "../hooks/useApiKeys";
 import { styleCatalog as baseStyleCatalog } from "./catalogs";
+import { openStories } from "./story";
 import { LOCAL_OWNER, adoptLocalTracks, clearTracks as clearLocal, deleteTrack, getTracks, renameTrack as renameLocal, saveTrack, storageMessage, type LocalTrack } from "./localTracks";
 import { useAuth } from "./AuthContext";
 import { useDarkMode } from "../hooks/useDarkMode";
@@ -10,11 +11,14 @@ import { hasSpeechKey, providerOf, type SpeechProvider } from "./speech";
 import { forgetEleven } from "./elevenlabs";
 import { setUsageAccount } from "./usage";
 import { markSent, podcastRecord, sendMissing } from "./podcastLog";
+import "./myDirections";
+import { getPrefs } from "./prefs";
+import { requestAutoplay } from "./playhead";
 import { notify } from "./notify";
 import { adoptLocalVoices, cleanVoices, mergeVoices, readVoices, rememberVoice, startingVoice, writeVoices } from "./voiceMemory";
 
 export interface NewTrack {
-  blob: Blob; title: string; voice: string; style: string; kind: TrackKind; duration?: number; sourceText?: string; model?: string;
+  blob: Blob; title: string; voice: string; style: string; kind: TrackKind; duration?: number; sourceText?: string; timing?: number[]; model?: string;
   /** קובץ שהמשתמש העלה או מיקס שייצא: אין צורך להודיע שהוא מוכן */
   quiet?: boolean;
 }
@@ -71,7 +75,7 @@ interface AppStoreValue {
   storageReady: boolean;
 }
 
-const READY: Record<TrackKind, string> = { narration: "הקריינות מוכנה", podcast: "הפודקאסט מוכן", music: "המוזיקה מוכנה", mix: "המיקס מוכן", audio: "קובץ השמע מוכן" };
+const READY: Record<TrackKind, string> = { narration: "הקריינות מוכנה", podcast: "הפודקאסט מוכן", story: "הסיפור מוכן", music: "המוזיקה מוכנה", mix: "המיקס מוכן", audio: "קובץ השמע מוכן" };
 const AppStoreContext = createContext<AppStoreValue | null>(null);
 
 function usePersistentText(key: string, fallback: string): [string, (value: string) => void] {
@@ -113,6 +117,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   // מה שנבחר בביקור הזה, לכל ספק. נשמר לביקור הבא רק אחרי שהופקה קריינות בקול הזה.
   const picked = useRef<Partial<Record<SpeechProvider, string>>>({}), lastOwner = useRef<string | null>(null);
   const setVoice = useCallback((id: string) => { picked.current[providerOf(id)] = id; showVoice(id); }, []);
+  useEffect(() => { if (ownerId) try { openStories(ownerId); } catch { /* אחסון מלא: הסיפורים נשארים כפי שהיו */ } }, [ownerId]);
   useEffect(() => {
     if (!ownerId) return;
     if (lastOwner.current && lastOwner.current !== ownerId) picked.current = {};
@@ -206,7 +211,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const track = withUrl(record);
     setTracks((prev) => [track, ...prev]);
     if (!quiet) notify({ type: "speech", title: READY[input.kind], body: track.title, href: "/history", key: `track:${track.id}` });
-    if (user && (input.kind === "narration" || input.kind === "podcast")) {
+    if (!quiet && input.kind !== "audio" && getPrefs().autoplay) requestAutoplay(track.id);
+    if (user && (input.kind === "narration" || input.kind === "podcast" || input.kind === "story")) {
       void fetch("/api/voiceovers", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: input.kind, voice: input.kind === "narration" ? input.voice : undefined, characters: input.sourceText?.length ?? 0, podcast: input.kind === "podcast" ? podcastRecord(track) : undefined }),

@@ -19,7 +19,7 @@ export interface StyleOption {
   instruction?: string;
 }
 
-export type TrackKind = "narration" | "podcast" | "music" | "mix" | "audio";
+export type TrackKind = "narration" | "podcast" | "story" | "music" | "mix" | "audio";
 
 export interface Track {
   id: string;
@@ -32,6 +32,8 @@ export interface Track {
   kind: TrackKind;
   duration?: number;
   sourceText?: string;
+  /** זמן ההתחלה של כל מילה בשניות, לכתוביות */
+  timing?: number[];
   /** המודל שבו הופק */
   model?: string;
 }

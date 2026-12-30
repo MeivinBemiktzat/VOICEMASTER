@@ -158,11 +158,11 @@ async function creditCheck(chars: number, opts: RequestOptions, model: string) {
   if (current?.limit && needed > current.remaining) throw new ApiCallError("Not enough credits", `ההפקה דורשת כ-${needed.toLocaleString("he-IL")} קרדיטים, ונותרו ${current.remaining.toLocaleString("he-IL")} בחשבון ElevenLabs. קצרו את הטקסט או עברו ל-Gemini.`, undefined, "quota");
   return needed;
 }
-const result = async (kind: "narration" | "podcast", chars: number, model: string, opts: SpeechOptions, make: () => Promise<{ audio: PcmAudio; reused: number; units: number }>): Promise<SpeechResult> => {
+const result = async (kind: "narration" | "podcast", chars: number, model: string, opts: SpeechOptions, make: () => Promise<{ audio: PcmAudio; reused: number; units: number; timing: number[] }>): Promise<SpeechResult> => {
   const credits = await creditCheck(chars, opts, model);
-  const { audio, reused, units } = await measured({ kind: opts.kind ?? kind, provider: "elevenlabs", model }, make, (r) => ({ chars, seconds: Math.round((r.audio.samples.length / r.audio.sampleRate) * 10) / 10, cached: r.reused === r.units, tokensOut: Math.round(credits * (1 - r.reused / Math.max(1, r.units))) }));
+  const { audio, reused, units, timing } = await measured({ kind: opts.kind ?? kind, provider: "elevenlabs", model }, make, (r) => ({ chars, seconds: Math.round((r.audio.samples.length / r.audio.sampleRate) * 10) / 10, cached: r.reused === r.units, tokensOut: Math.round(credits * (1 - r.reused / Math.max(1, r.units))) }));
   plan = null;
-  return { blob: encodeWav(audio), duration: audio.samples.length / audio.sampleRate, model, reused, units };
+  return { blob: encodeWav(audio), duration: audio.samples.length / audio.sampleRate, model, reused, units, timing };
 };
 
 /** Gemini מקבל סגנון כתיאור; ב-ElevenLabs תיאור קצר הופך לתג בתחילת כל קטע. */

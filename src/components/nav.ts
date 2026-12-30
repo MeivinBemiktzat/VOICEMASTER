@@ -1,4 +1,4 @@
-import { AudioLines, Bell, BookOpen, Captions, Info, LayoutGrid, Library, Mail, Mic, Music, Phone, Podcast, type LucideIcon } from "lucide-react";
+import { AudioLines, Bell, BookHeart, BookOpen, Captions, Disc3, Info, LayoutGrid, Library, Mail, Mic, Music, Phone, Podcast, SlidersHorizontal, WandSparkles, type LucideIcon } from "lucide-react";
 
 export interface Item { to: string; label: string; icon: LucideIcon }
 export const WORK: Item[] = [
@@ -10,6 +10,10 @@ export const WORK: Item[] = [
 ];
 /** בנייד הכלים האלה בתפריט, כדי שהסרגל התחתון יישאר נוח ללחיצה. */
 export const EXTRA: Item[] = [
+  { to: "/story", label: "סיפורים", icon: BookHeart },
+  { to: "/voices", label: "עיצוב קולות", icon: WandSparkles },
+  { to: "/mix", label: "קריינות על מוזיקה", icon: SlidersHorizontal },
+  { to: "/cover", label: "MP3 עם עטיפה", icon: Disc3 },
   { to: "/tools", label: "תמלול וכלים", icon: Captions },
   { to: "/phone", label: "מערכת טלפונית", icon: Phone },
 ];

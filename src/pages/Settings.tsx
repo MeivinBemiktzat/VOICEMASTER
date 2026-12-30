@@ -1,21 +1,23 @@
 import { Link, NavLink, useParams } from "react-router-dom";
-import { Accessibility, Bell, BookOpen, ChartNoAxesColumn, ChevronLeft, Cpu, KeyRound, Palette, UserRound, type LucideIcon } from "lucide-react";
+import { Accessibility, Bell, BookOpen, ChartNoAxesColumn, ChevronLeft, CirclePlay, Cpu, KeyRound, Palette, UserRound, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import { PageHeader } from "../components/ui";
 import KeysSettings from "./settings/Keys";
 import ModelsSettings from "./settings/Models";
 import { AccountSettings, AppearanceSettings, NotificationSettings } from "./settings/General";
 import AccessibilitySettings from "./settings/Accessibility";
+import PlaybackSettings from "./settings/Playback";
 import UsageSettings from "./settings/Usage";
 
 const CATEGORIES: Array<{ id: string; label: string; text: string; icon: LucideIcon; page: ComponentType }> = [
   { id: "keys", label: "מפתחות API", text: "Gemini, ElevenLabs ו-Groq", icon: KeyRound, page: KeysSettings },
   { id: "models", label: "מודלים וקול", text: "מודל הקריינות, מודל השפה והתמלול", icon: Cpu, page: ModelsSettings },
+  { id: "playback", label: "השמעה", text: "השמעה אוטומטית וכתוביות", icon: CirclePlay, page: PlaybackSettings },
   { id: "appearance", label: "מראה", text: "כהה או בהיר, צבע ותמונת הרקע", icon: Palette, page: AppearanceSettings },
   { id: "accessibility", label: "נגישות", text: "ניגודיות, גודל טקסט, תנועה ועוד", icon: Accessibility, page: AccessibilitySettings },
   { id: "notifications", label: "התראות", text: "צלילים והתראות שולחניות", icon: Bell, page: NotificationSettings },
   { id: "usage", label: "שימוש וחיסכון", text: "מכסות, עלויות ושימוש חוזר", icon: ChartNoAxesColumn, page: UsageSettings },
-  { id: "account", label: "חשבון", text: "פרופיל וחיבור ל-Google", icon: UserRound, page: AccountSettings },
+  { id: "account", label: "חשבון", text: "פרטים אישיים, סיסמה וחיבור ל-Google", icon: UserRound, page: AccountSettings },
 ];
 
 export default function Settings() {

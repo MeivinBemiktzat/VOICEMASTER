@@ -66,6 +66,7 @@ export function sendFailure(res:any,scope:string,error:any,extra:Record<string,u
     res.setHeader("Retry-After","60");
     return res.status(503).json({error:"שרת החשבונות אינו זמין כרגע. אפשר להמשיך ליצור ולערוך במצב מקומי, והעבודה תישמר בדפדפן.",code:error.code,...extra});
   }
+  if(error instanceof AccessError)return res.status(403).json({error:error.message,code:error.code,reason:error.reason,...(error.until?{until:error.until}:{}),...(error.feature?{feature:error.feature}:{})});
   if(error instanceof SyntaxError)return res.status(400).json({error:"הבקשה אינה תקינה",code:"BAD_REQUEST"});
   console.error(`[VoiceMaster][${scope}][ERROR]`,error?.stack||error);
   return res.status(500).json({error:"אירעה שגיאה בשרת. נסו שוב בעוד רגע.",code:"INTERNAL"});
@@ -90,20 +91,47 @@ export function seededAdminUsername(value:string){const c=canonicalUsername(valu
 export function effectiveRole(profile:any):"user"|"admin"{return profile?.role==="admin"?"admin":profile?.role==="user"?"user":seededAdminUsername(profile?.username||"")?"admin":"user";}
 
 const sign=(payload:string)=>createHmac("sha256",sessionSecret()).update(payload).digest("hex");
-export function signAuth(userId:string){const payload=Buffer.from(JSON.stringify({userId})).toString("base64url");return `${payload}.${sign(payload)}`;}
-/** מאמת את עוגיית ההתחברות בלבד (ללא פנייה לאחסון). */
-export function authenticatedUserId(req:any):string|null{
+export function signAuth(userId:string,issuedAt=Date.now()){const payload=Buffer.from(JSON.stringify({userId,iat:issuedAt})).toString("base64url");return `${payload}.${sign(payload)}`;}
+/** ההתחברות שבעוגייה. עוגיות ישנות בלי זמן הנפקה תקפות, עד שהמשתמש מחליף סיסמה. */
+export function readAuth(req:any):{userId:string;issuedAt:number}|null{
   const raw=String(req.headers?.cookie||"").match(/(?:^|;\s*)vm_auth=([^;]+)/)?.[1];if(!raw)return null;
   const[payload,sig]=raw.split(".");if(!payload||!sig)return null;
   const expected=sign(payload);
   if(!/^[a-f0-9]{64}$/.test(sig)||!timingSafeEqual(Buffer.from(sig),Buffer.from(expected)))return null;
-  try{const parsed=JSON.parse(Buffer.from(payload,"base64url").toString());return typeof parsed.userId==="string"?parsed.userId:null;}catch{return null;}
+  try{const parsed=JSON.parse(Buffer.from(payload,"base64url").toString());return typeof parsed.userId==="string"?{userId:parsed.userId,issuedAt:Number(parsed.iat)||0}:null;}catch{return null;}
 }
-/** null = לא מחובר. תקלת אחסון נזרקת הלאה, כדי שלא תוצג למשתמש כניתוק. */
-export async function requireUser(req:any){
-  const userId=authenticatedUserId(req);if(!userId)return null;
-  const profile=await getJson<any>(profileKey(userId));
-  return profile?{...profile,role:effectiveRole(profile)}:null;
+/** מאמת את עוגיית ההתחברות בלבד (ללא פנייה לאחסון, ובלי לבדוק חסימה). */
+export const authenticatedUserId=(req:any):string|null=>readAuth(req)?.userId??null;
+
+// ───────────── חסימות והגבלות ─────────────
+
+/** הפעולות שמנהל יכול לחסום למשתמש. */
+export const FEATURES=["narration","podcast","story","music","studio","agent","phone","community","contact"] as const;
+export type Feature=typeof FEATURES[number];
+export interface Restriction{reason:string;at:string;by:string;until?:string}
+/** נשמר בקובץ נפרד מהפרופיל, כדי שעדכון של הפרופיל לא יוכל לדרוס חסימה. */
+export interface Access{blocked?:Restriction;features?:Partial<Record<Feature,Restriction>>;/** התחברויות שהונפקו לפני הרגע הזה בוטלו */sessionsFrom?:number}
+export const accessKey=(userId:string)=>key(userId,"access.json");
+export class AccessError extends Error{constructor(readonly code:"BLOCKED"|"RESTRICTED",message:string,readonly reason:string,readonly until?:string,readonly feature?:Feature){super(message);}}
+const active=(r?:Restriction)=>!!r&&!(r.until&&Date.parse(r.until)<=Date.now());
+/** מה שתקף עכשיו. הגבלה שהזמן שלה עבר אינה נספרת. */
+export function activeAccess(access:Access|null):{blocked?:Restriction;features:Partial<Record<Feature,Restriction>>}{
+  return{...(active(access?.blocked)?{blocked:access!.blocked}:{}),features:Object.fromEntries(Object.entries(access?.features??{}).filter(([,r])=>active(r)))};
+}
+export function assertAllowed(access:Access|null,feature?:Feature,allowBlocked=false){
+  const now=activeAccess(access);
+  if(now.blocked&&!allowBlocked)throw new AccessError("BLOCKED","החשבון חסום לשימוש באתר.",now.blocked.reason,now.blocked.until);
+  const limit=feature&&now.features[feature];
+  if(limit)throw new AccessError("RESTRICTED","הפעולה הזו נחסמה בחשבון שלכם על ידי הנהלת האתר.",limit.reason,limit.until,feature);
+}
+
+/** null = לא מחובר. תקלת אחסון נזרקת הלאה, כדי שלא תוצג למשתמש כניתוק. חשבון חסום או פעולה חסומה נזרקים כ-AccessError. */
+export async function requireUser(req:any,options:{feature?:Feature;allowBlocked?:boolean}={}){
+  const auth=readAuth(req);if(!auth)return null;
+  const[profile,access]=await Promise.all([getJson<any>(profileKey(auth.userId)),getJson<Access>(accessKey(auth.userId))]);
+  if(!profile||auth.issuedAt<(access?.sessionsFrom??0))return null;
+  assertAllowed(access,options.feature,options.allowBlocked);
+  return{...profile,role:effectiveRole(profile),issuedAt:auth.issuedAt};
 }
 export async function requireAdmin(req:any){const user=await requireUser(req);return user?.role==="admin"?user:null;}
 

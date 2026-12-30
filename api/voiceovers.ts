@@ -1,7 +1,7 @@
 import { cleanPodcasts, storePodcasts } from "./_lib/podcasts.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { randomUUID } from "node:crypto";
-import { getJson, putJson, requireUser, updateStats, sendFailure, voicesKey } from "./_lib/storage.js";
+import { accessKey, assertAllowed, getJson, putJson, requireUser, type Access, updateStats, sendFailure, voicesKey } from "./_lib/storage.js";
 
 function sendError(res: VercelResponse, status: number, message: string) {
   res.status(status).json({ error: message });
@@ -38,6 +38,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
       // רישום פודקאסטים שהופקו לפני שהרישום נוסף, או שהדיווח עליהם נכשל. אינו נספר שוב בסטטיסטיקה.
       if (body.kind === "podcasts") return res.status(200).json({ ok: true, added: await storePodcasts(user.userId, cleanPodcasts(body.podcasts)) });
+      const feature = body.kind === "podcast" || body.kind === "story" ? body.kind : "narration";
+      assertAllowed(await getJson<Access>(accessKey(user.userId)), feature);
       const sourceText = typeof body.sourceText === "string" ? body.sourceText : "";
       // הטקסט עצמו אינו נשלח עוד. לשוניות ישנות שעדיין שולחות אותו נספרות באותה דרך.
       const chars = Math.min(1_000_000, Math.max(0, Math.floor(Number(body.characters ?? sourceText.length)) || 0));

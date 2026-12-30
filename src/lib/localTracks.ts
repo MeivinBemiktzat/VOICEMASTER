@@ -18,7 +18,7 @@ function openDb(): Promise<IDBDatabase> {
 
 export interface LocalTrack {
   ownerId: string; id: string; title: string; voice: string; style: string; createdAt: number;
-  kind: TrackKind; duration?: number; sourceText?: string; blob: Blob;
+  kind: TrackKind; duration?: number; sourceText?: string; timing?: number[]; model?: string; blob: Blob;
 }
 
 export function storageMessage(error: unknown): string {

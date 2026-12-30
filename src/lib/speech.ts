@@ -3,6 +3,7 @@ import { ApiCallError } from "./geminiClient";
 import { geminiAudioCall, geminiChunk, geminiPodcastAudioCall, getSelectedTtsModel } from "./gemini";
 import { elevenAudioCall, elevenChunk, elevenPlan, elevenPodcastCall, getElevenModel, isElevenVoice, listElevenModels } from "./elevenlabs";
 import { forecast, type SpeechOptions, type SpeechResult } from "./speechPipeline";
+import { permit, type Feature } from "./permit";
 import type { ApiCallOptions, SpeakerConfig } from "./types";
 import { quotaResetIn, quotaState, speechCost } from "./usage";
 
@@ -12,9 +13,12 @@ export const providerOf = (voice: string): SpeechProvider => (isElevenVoice(voic
 export const speechModel = (provider: SpeechProvider) => (provider === "elevenlabs" ? getElevenModel() : getSelectedTtsModel());
 export const hasSpeechKey = (provider: SpeechProvider, opts: ApiCallOptions) => !!(provider === "elevenlabs" ? opts.elevenKey : opts.currentApiKey);
 
-export const narrate = (text: string, style: string, voice: string, opts: SpeechOptions): Promise<SpeechResult> =>
-  (isElevenVoice(voice) ? elevenAudioCall : geminiAudioCall)(text, style, voice, opts);
-export function narrateDialogue(script: string, style: string, speakers: [SpeakerConfig, SpeakerConfig], opts: SpeechOptions): Promise<SpeechResult> {
+export const narrate = async (text: string, style: string, voice: string, opts: SpeechOptions, feature: Feature = "narration"): Promise<SpeechResult> => {
+  await permit(feature);
+  return (isElevenVoice(voice) ? elevenAudioCall : geminiAudioCall)(text, style, voice, opts);
+};
+export async function narrateDialogue(script: string, style: string, speakers: [SpeakerConfig, SpeakerConfig], opts: SpeechOptions): Promise<SpeechResult> {
+  await permit("podcast");
   const kinds = speakers.map((s) => providerOf(s.voice));
   if (kinds[0] !== kinds[1]) throw new ApiCallError("Mixed providers", "שני הדוברים צריכים קולות של אותו ספק.");
   return (kinds[0] === "elevenlabs" ? elevenPodcastCall : geminiPodcastAudioCall)(script, style, speakers, opts);
